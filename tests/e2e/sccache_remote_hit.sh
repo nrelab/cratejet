@@ -137,16 +137,11 @@ echo ">> Runner B: L1 hits=$L1_HITS_B"
 
 # --- verify build outputs ----------------------------------------------------
 # Cache-hit compiles must still materialize real artifacts for each crate.
+# Artifact locations vary between `cargo build` and `cargo test` profiles,
+# so search the whole target dir.
 for pkg in cratejet-core cratejet-protocol cratejet-storage; do
     name="${pkg//-/_}"
-    found=0
-    for pattern in \
-        "$WORK/target-a/debug/deps/lib${name}-"*.rlib \
-        "$WORK/target-a/debug/deps/lib${name}-"*.rmeta \
-        "$WORK/target-a/debug/lib${name}.rlib"; do
-        [[ -e "$pattern" ]] && found=1 && break
-    done
-    if [[ "$found" -eq 0 ]]; then
+    if ! find "$WORK/target-a" \( -name "lib${name}-*.rlib" -o -name "lib${name}-*.rmeta" \) | grep -q .; then
         echo "FAIL: missing artifact for $pkg"
         find "$WORK/target-a" -name "*${name}*" | head -5
         exit 1

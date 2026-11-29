@@ -95,4 +95,6 @@ jobs:
           SCCACHE_BIN_DIR="$(dirname "$(find "$RUNNER_TEMP/cratejet-action/bin" -name sccache -type f | head -1)")"
           export PATH="$SCCACHE_BIN_DIR:$PATH"
           node action/post.js
-          test -s "$RUNNER_TEMP/summary.md"
+          ls -la "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/summary.md" 2>&1 || true
+          wc -c "$GITHUB_STEP_SUMMARY" || true
+          test -s "$GITHUB_STEP_SUMMARY"

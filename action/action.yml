@@ -1,29 +1,29 @@
 name: CrateJet Setup
-description: Configure sccache to use a CrateJet remote cache (scaffold; not yet publishable).
+description: Install sccache and configure the disk+WebDAV multilevel chain against a CrateJet remote cache.
 author: CrateJet contributors
 inputs:
   endpoint:
-    description: HTTPS CrateJet WebDAV endpoint.
+    description: CrateJet WebDAV endpoint (https; http allowed only for localhost).
     required: true
   token:
-    description: Scoped CrateJet bearer token.
+    description: Scoped CrateJet bearer token. Use a read-scoped token for untrusted/fork workflows.
     required: false
   namespace:
-    description: Repository or cache key prefix.
+    description: Cache key prefix (maps to SCCACHE_WEBDAV_KEY_PREFIX; must match the server-side key prefix).
     required: false
   sccache-version:
-    description: Exact sccache release version to install.
+    description: Exact sccache release version to install (e.g. v0.19.0). SHA-256 verified against the release sidecar.
     required: true
   local-cache-size:
-    description: Local cache size, for example 5G.
+    description: Local disk cache size, for example 5G.
     required: false
     default: 5G
   read-only:
-    description: Configure the remote cache as read-only.
+    description: Set SCCACHE_WEBDAV_RW_MODE=READ_ONLY so the remote cache is never written.
     required: false
     default: 'false'
   disable-incremental:
-    description: Set CARGO_INCREMENTAL=0 (opt-in).
+    description: Set CARGO_INCREMENTAL=0 (opt-in; incremental compiles are non-cacheable).
     required: false
     default: 'false'
 runs:

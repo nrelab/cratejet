@@ -28,3 +28,74 @@ jobs:
       - name: Run Action unit tests
         working-directory: action
         run: npm test --if-present
+
+  action-smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build cratejet server
+        run: cargo build -p cratejet-cli --quiet
+      - name: Start CrateJet server
+        run: |
+          mkdir -p "$RUNNER_TEMP/cj-storage"
+          ./target/debug/cratejet serve \
+            --bind 127.0.0.1:18099 \
+            --database "$RUNNER_TEMP/cj-meta.db" \
+            --storage-root "$RUNNER_TEMP/cj-storage" \
+            --endpoint-prefix /cache \
+            >"$RUNNER_TEMP/cj-server.log" 2>&1 &
+          for i in $(seq 1 50); do
+            curl -fsS http://127.0.0.1:18099/health/ready >/dev/null 2>&1 && break
+            sleep 0.2
+          done
+          curl -fsS http://127.0.0.1:18099/health/ready
+      - name: Issue token
+        id: token
+        run: |
+          TOKEN=$(./target/debug/cratejet token --database "$RUNNER_TEMP/cj-meta.db" \
+            create --tenant ci --name action-smoke --scopes read,write | grep -oE 'cj_[a-f0-9]{64}')
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+      - name: Run Action main step
+        env:
+          INPUT_ENDPOINT: http://127.0.0.1:18099/cache
+          INPUT_TOKEN: ${{ steps.token.outputs.token }}
+          INPUT_SCCACHE_VERSION: v0.19.0
+          INPUT_DISABLE_INCREMENTAL: 'true'
+          INPUT_LOCAL_CACHE_SIZE: 100M
+          RUNNER_TEMP: ${{ runner.temp }}
+          GITHUB_ENV: ${{ runner.temp }}/github_env
+          GITHUB_PATH: ${{ runner.temp }}/github_path
+        run: node action/index.js
+      - name: Build through Action-configured sccache
+        run: |
+          set -a
+          . "$RUNNER_TEMP/github_env"
+          set +a
+          SCCACHE_BIN="$(find "$RUNNER_TEMP/cratejet-action/bin" -name sccache -type f | head -1)"
+          export SCCACHE_BIN CARGO_TARGET_DIR="$RUNNER_TEMP/target" SCCACHE_CACHE_SIZE=100M
+          cargo build -p cratejet-core -p cratejet-protocol --quiet
+          sleep 2
+          "$SCCACHE_BIN" --show-stats | tee "$RUNNER_TEMP/stats.txt"
+          L1_WRITES=$("$SCCACHE_BIN" --show-stats | grep 'L1 .webdav. writes' | awk '{print $NF}')
+          L1_FAILURES=$("$SCCACHE_BIN" --show-stats | grep 'L1 .webdav. write failures' | awk '{print $NF}')
+          echo "L1 writes=$L1_WRITES failures=$L1_FAILURES"
+          test "${L1_WRITES:-0}" -gt 0
+          test "${L1_FAILURES:-0}" -eq 0
+      - name: Run Action post step
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/cratejet-action/sccache-cache
+          GITHUB_STEP_SUMMARY: ${{ runner.temp }}/summary.md
+        run: |
+          SCCACHE_BIN_DIR="$(dirname "$(find "$RUNNER_TEMP/cratejet-action/bin" -name sccache -type f | head -1)")"
+          export PATH="$SCCACHE_BIN_DIR:$PATH"
+          node action/post.js
+          test -s "$RUNNER_TEMP/summary.md"

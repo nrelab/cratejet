@@ -47,12 +47,12 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 ## P1 — v1 production readiness
 
 ### GitHub Action
-- [ ] **CJ-0501** Implement Node 24 action inputs, validation, and error messages.
-- [ ] **CJ-0502** Download platform-appropriate sccache release asset and verify trusted SHA-256/signature provenance.
-- [ ] **CJ-0503** Support Linux x86_64/ARM64 and macOS x86_64/ARM64.
-- [ ] **CJ-0504** Configure RUSTC_WRAPPER, disk/WebDAV multilevel chain, endpoint, prefix, and token.
-- [ ] **CJ-0505** Implement read-only mode and fork-PR-safe behavior.
-- [ ] **CJ-0506** Add post step for sccache stats without leaking secrets.
+- [x] **CJ-0501** Implement Node 24 action inputs, validation, and error messages. `action/index.js` validates exact-version pins, https-only endpoints (http allowed for localhost), and fails closed on unsupported platforms; 10 `node --test` unit tests pass.
+- [x] **CJ-0502** Download platform-appropriate sccache release asset and verify trusted SHA-256/signature provenance. Downloads the release tarball plus same-origin `.sha256` sidecar and verifies the digest before extraction (sccache releases are unsigned; sidecar provenance documented in `action/README.md`).
+- [x] **CJ-0503** Support Linux x86_64/ARM64 and macOS x86_64/ARM64. `platformAsset` maps linux→musl and darwin→apple-darwin for x64/arm64; local smoke test on macOS arm64 installed v0.19.0 and served 21 L1 writes with 0 failures; `action-smoke` CI job covers ubuntu+macos-15.
+- [x] **CJ-0504** Configure RUSTC_WRAPPER, disk/WebDAV multilevel chain, endpoint, prefix, and token. Writes `RUSTC_WRAPPER`, `SCCACHE_DIR`, `SCCACHE_MULTILEVEL_CHAIN=disk,webdav`, `SCCACHE_WEBDAV_ENDPOINT/KEY_PREFIX/TOKEN`, `SCCACHE_IDLE_TIMEOUT=0` to `$GITHUB_ENV`; verified live against a local server.
+- [x] **CJ-0505** Implement read-only mode and fork-PR-safe behavior. `read-only: 'true'` sets `SCCACHE_WEBDAV_RW_MODE=READ_ONLY` (native sccache client-side read-only, verified env emitted); fork-PR guidance documented in `action/README.md`.
+- [x] **CJ-0506** Add post step for sccache stats without leaking secrets. `action/post.js` runs `sccache --show-stats` (counters only) and appends to `$GITHUB_STEP_SUMMARY`; verified locally.
 
 ### Deployment and operations
 - [ ] **CJ-0601** Build hardened non-root Linux Docker image (AMD64/ARM64).

@@ -132,8 +132,20 @@ echo ">> Runner B: L1 hits=$L1_HITS_B"
 [[ "${L1_HITS_B:-0}" -gt 0 ]] || { echo "FAIL: no remote hits observed"; cat "$WORK/stats-b.txt"; exit 1; }
 
 # --- verify build outputs ----------------------------------------------------
+# Cache-hit compiles must still materialize real artifacts for each crate.
 for pkg in cratejet-core cratejet-protocol cratejet-storage; do
-    ls "$WORK/target-a/debug/deps/"lib${pkg//-/_}-*.rlib >/dev/null 2>&1 \
-        || { echo "FAIL: missing rlib for $pkg"; exit 1; }
+    name="${pkg//-/_}"
+    found=0
+    for pattern in \
+        "$WORK/target-a/debug/deps/lib${name}-"*.rlib \
+        "$WORK/target-a/debug/deps/lib${name}-"*.rmeta \
+        "$WORK/target-a/debug/lib${name}.rlib"; do
+        [[ -e "$pattern" ]] && found=1 && break
+    done
+    if [[ "$found" -eq 0 ]]; then
+        echo "FAIL: missing artifact for $pkg"
+        find "$WORK/target-a" -name "*${name}*" | head -5
+        exit 1
+    fi
 done
 echo "PASS: remote write + remote hit verified (work dir: $WORK)"

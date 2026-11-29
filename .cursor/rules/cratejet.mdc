@@ -1,0 +1,7 @@
+---
+description: CrateJet project-wide engineering and security constraints
+globs: **/*
+alwaysApply: true
+---
+
+Follow the repository root `AGENTS.md`. Keep cache correctness, tenant isolation, atomic blob publication, bounded streaming, scoped credentials, and platform accuracy as hard invariants. Read the relevant `.agents/skills/*/SKILL.md` before modifying a subsystem. Update TODO/roadmap only with test evidence.

@@ -1,0 +1,70 @@
+# sccache WebDAV compatibility contract
+
+## Goal
+
+Implement only the WebDAV behavior required by a pinned sccache version. Do not claim full RFC 4918 compliance unless the full test suite is implemented.
+
+Upstream references:
+- [sccache WebDAV backend](https://github.com/mozilla/sccache/blob/main/docs/Webdav.md)
+- [sccache configuration](https://github.com/mozilla/sccache/blob/main/docs/Configuration.md)
+- [sccache multi-level caching](https://github.com/mozilla/sccache/blob/main/docs/MultiLevel.md)
+
+## Expected client configuration
+
+```bash
+export RUSTC_WRAPPER=sccache
+export SCCACHE_MULTILEVEL_CHAIN=disk,webdav
+export SCCACHE_MULTILEVEL_WRITE_ERROR_POLICY=l0
+export SCCACHE_DIR="$HOME/.cache/cratejet"
+export SCCACHE_CACHE_SIZE=5G
+export SCCACHE_WEBDAV_ENDPOINT="https://cache.example.com/cache"
+export SCCACHE_WEBDAV_TOKEN="$CRATEJET_TOKEN"
+export SCCACHE_WEBDAV_KEY_PREFIX="org/repo"
+```
+
+For an intentionally read-only cache consumer:
+
+```bash
+export SCCACHE_WEBDAV_RW_MODE=READ_ONLY
+```
+
+The exact endpoint path, key encoding, directory discovery behavior, HTTP methods, headers, status expectations, and retry behavior must be verified against the pinned client. `SCCACHE_WEBDAV_DISABLE_CREATE_DIR` exists for servers that do not support directory creation/discovery calls; CrateJet should test normal behavior and the compatibility flag rather than relying on the flag to hide protocol gaps.
+
+## Protocol verification matrix
+
+| Behavior | Expected validation |
+|---|---|
+| Endpoint base path | Prefix is preserved; no path escape |
+| Key prefix | Client key maps under tenant-authorized namespace |
+| PUT | Exact bytes become visible only after atomic publication |
+| GET | Exact bytes returned; genuine miss is not a server error |
+| HEAD | Correct existence and length metadata if client uses it |
+| PROPFIND | Required response shape for parent/key discovery |
+| MKCOL | Idempotent safe directory/collection behavior if client uses it |
+| DELETE | Correctly removes mapping if client uses it |
+| OPTIONS | Advertise supported methods consistently |
+| Authorization | Bearer token is accepted; absent/bad token is rejected |
+| Read-only | Reads work; writes are rejected without mutation |
+| Retries | Idempotency and interrupted request behavior are defined |
+
+The precise method list is not frozen until captured traffic from the pinned sccache release is in `tests/fixtures/webdav/` and integration tests replay it.
+
+## Key and blob identity
+
+- `client_key`: opaque cache identifier supplied by sccache.
+- `blob_digest`: BLAKE3 hash of the stored object bytes.
+- These are different namespaces and must never be confused.
+- A client key mapping cannot be silently replaced by conflicting bytes. Define conflict response behavior based on observed sccache semantics and test it.
+
+## Client path normalization
+
+sccache documents `SCCACHE_BASEDIRS` for normalizing absolute checkout paths. This is an opt-in cache-hit optimization. CrateJet Action must not set it automatically because it can change key equivalence and should be controlled by the repository owner.
+
+## Compatibility process
+
+1. Pin an exact sccache release in the action build/release configuration.
+2. Run it with request logging against a local protocol test server.
+3. Save sanitized request/response fixtures (never tokens).
+4. Implement only observed and required semantics.
+5. Run compatibility tests against every supported sccache upgrade.
+6. Update this file and the pinned version together.

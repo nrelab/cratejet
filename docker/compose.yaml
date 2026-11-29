@@ -1,0 +1,20 @@
+services:
+  cratejet:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: cratejet:dev
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      CRATEJET_BIND: "0.0.0.0:8080"
+      CRATEJET_DATA_DIR: "/var/lib/cratejet"
+      RUST_LOG: "info"
+    volumes:
+      - cratejet-data:/var/lib/cratejet
+    # Add HTTPS through a trusted reverse proxy before exposing this service publicly.
+    # Add a real healthcheck after readiness includes SQLite and storage dependencies.
+
+volumes:
+  cratejet-data:

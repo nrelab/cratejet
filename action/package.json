@@ -1,0 +1,13 @@
+{
+  "name": "@cratejet/action",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GitHub Actions setup for the CrateJet remote Cargo cache",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

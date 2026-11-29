@@ -1,0 +1,33 @@
+name: Bug report
+description: Report a reproducible CrateJet issue.
+labels: [bug]
+body:
+  - type: input
+    id: task
+    attributes:
+      label: Related task or version
+      placeholder: CJ-0000 / 0.1.0
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps (remove secrets and private artifacts)
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: OS, architecture, rustc, Cargo, sccache, server version
+    validations:
+      required: true

@@ -1,0 +1,30 @@
+name: Action CI
+
+on:
+  push:
+    paths:
+      - "action/**"
+      - ".github/workflows/action-ci.yml"
+  pull_request:
+    paths:
+      - "action/**"
+      - ".github/workflows/action-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  node-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run Action unit tests
+        working-directory: action
+        run: npm test --if-present

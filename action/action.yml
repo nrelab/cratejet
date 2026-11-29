@@ -1,0 +1,32 @@
+name: CrateJet Setup
+description: Configure sccache to use a CrateJet remote cache (scaffold; not yet publishable).
+author: CrateJet contributors
+inputs:
+  endpoint:
+    description: HTTPS CrateJet WebDAV endpoint.
+    required: true
+  token:
+    description: Scoped CrateJet bearer token.
+    required: false
+  namespace:
+    description: Repository or cache key prefix.
+    required: false
+  sccache-version:
+    description: Exact sccache release version to install.
+    required: true
+  local-cache-size:
+    description: Local cache size, for example 5G.
+    required: false
+    default: 5G
+  read-only:
+    description: Configure the remote cache as read-only.
+    required: false
+    default: 'false'
+  disable-incremental:
+    description: Set CARGO_INCREMENTAL=0 (opt-in).
+    required: false
+    default: 'false'
+runs:
+  using: node24
+  main: index.js
+  post: post.js

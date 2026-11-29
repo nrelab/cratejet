@@ -1,0 +1,9 @@
+.git
+.github
+.agents
+.claude
+.cursor
+**/target
+**/node_modules
+.env*
+TODO.md

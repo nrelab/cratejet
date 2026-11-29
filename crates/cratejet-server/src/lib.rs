@@ -499,6 +499,7 @@ async fn propfind(
                     ),
                     is_collection: false,
                     size: Some(record.size_bytes.max(0) as u64),
+                    modified_at: record.modified_at,
                 }]);
                 return (StatusCode::MULTI_STATUS, body).into_response();
             }
@@ -517,6 +518,15 @@ struct PropfindEntry {
     href: String,
     is_collection: bool,
     size: Option<u64>,
+    /// Unix seconds; rendered as an HTTP-date `getlastmodified` property.
+    modified_at: i64,
+}
+
+fn http_date(unix_secs: i64) -> String {
+    let secs = u64::try_from(unix_secs.max(0)).unwrap_or(0);
+    httpdate::fmt_http_date(
+        std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs),
+    )
 }
 
 fn multistatus(entries: &[PropfindEntry]) -> String {
@@ -540,6 +550,10 @@ fn multistatus(entries: &[PropfindEntry]) -> String {
                 "        <D:getcontentlength>{size}</D:getcontentlength>\n"
             ));
         }
+        xml.push_str(&format!(
+            "        <D:getlastmodified>{}</D:getlastmodified>\n",
+            http_date(entry.modified_at)
+        ));
         xml.push_str("      </D:prop>\n      <D:status>HTTP/1.1 200 OK</D:status>\n    </D:propstat>\n  </D:response>\n");
     }
     xml.push_str("</D:multistatus>\n");
@@ -556,6 +570,10 @@ async fn collection_listing(
     path: &CachePath,
     depth: i64,
 ) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
     let mut entries = vec![PropfindEntry {
         href: href_for(
             &state.config.endpoint_prefix,
@@ -564,6 +582,7 @@ async fn collection_listing(
         ),
         is_collection: true,
         size: None,
+        modified_at: now,
     }];
     if depth == 0 {
         return multistatus(&entries);
@@ -589,7 +608,7 @@ async fn collection_listing(
         format!("{}/", path.object_key)
     };
     let mut seen_collections: HashSet<String> = HashSet::new();
-    for (key, size) in children {
+    for (key, size, modified_at) in children {
         let Some(rest) = key.strip_prefix(&prefix) else {
             continue;
         };
@@ -611,6 +630,7 @@ async fn collection_listing(
                         ),
                         is_collection: true,
                         size: None,
+                        modified_at: now,
                     });
                 }
             }
@@ -623,6 +643,7 @@ async fn collection_listing(
                 ),
                 is_collection: false,
                 size: Some(size.max(0) as u64),
+                modified_at,
             }),
         }
     }
@@ -677,6 +698,7 @@ pub struct ServeOptions {
 pub async fn serve(options: ServeOptions) -> anyhow::Result<()> {
     let metadata = MetadataStore::open(&options.database_path).await?;
     let storage = FilesystemBlobStore::new(&options.storage_root);
+    storage.prepare().await?;
     let auth = Authenticator::new(metadata.clone());
     let state = AppState::new(storage, metadata, auth, options.config);
 

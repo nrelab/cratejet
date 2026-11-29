@@ -110,6 +110,13 @@ pub fn parse_request_path(
         return Err(ProtocolError::PrefixMismatch);
     };
 
+    // A single trailing slash marks a collection (MKCOL/PROPFIND directory
+    // operations); strip it so `a/b/` resolves to collection `a/b`. Interior
+    // or doubled slashes remain invalid.
+    let mut object_key = object_key;
+    if object_key.ends_with('/') {
+        object_key.pop();
+    }
     validate_object_key(&object_key)?;
     Ok(CachePath {
         namespace,
@@ -186,6 +193,14 @@ mod tests {
     fn rejects_paths_outside_prefix() {
         assert!(parse_request_path("/other/org/repo/key", "/cache", "org/repo").is_err());
         assert!(parse_request_path("/cache/other/key", "/cache", "org/repo").is_err());
+    }
+
+    #[test]
+    fn trailing_slash_marks_collection() {
+        let path = parse_request_path("/cache/org/repo/a/b/", "/cache", "org/repo").expect("parse");
+        assert_eq!(path.object_key, "a/b");
+        // Doubled trailing slash still contains an empty segment.
+        assert!(parse_request_path("/cache/org/repo/a//", "/cache", "org/repo").is_err());
     }
 
     #[test]

@@ -63,6 +63,37 @@ The precise method list is not frozen until captured traffic from the pinned scc
 
 sccache documents `SCCACHE_BASEDIRS` for normalizing absolute checkout paths. This is an opt-in cache-hit optimization. CrateJet Action must not set it automatically because it can change key equivalence and should be controlled by the repository owner.
 
+## Observed behavior — sccache v0.19.0 (verified 2026-11-29, macOS x86_64)
+
+sccache v0.19.0 implements WebDAV through **opendal** (`opendal_service_webdav`),
+not a bespoke client. Verified against a live CrateJet server:
+
+- Startup probe: `GET /cache/.sccache_check` (404 tolerated), then
+  `PUT /cache/.sccache_check` (13 bytes) followed by `PROPFIND` on the same
+  path. **PROPFIND responses must include `getlastmodified`** or the write
+  check fails with `propfind response missing getlastmodified` and the whole
+  remote level is disabled.
+- Object keys are content-sharded paths like
+  `6/c/a/6ca48d8f…132` (two hex prefix dirs + 64-hex name). Keys nest
+  arbitrarily; the server treats them as opaque.
+- Directory creation: opendal issues `MKCOL` on parent collections **with a
+  trailing slash** (e.g. `/cache/6/c/a/`). The server must accept trailing-slash
+  collection paths.
+- Writes: `PUT` streams the body; opendal then `PROPFIND`s the written object.
+  L1 writes are background/async — stats may lag.
+- Reads: `GET` with `range=0-`; conditional reads enabled
+  (`If-None-Match`/`ETag` honored).
+- Auth: `Authorization: Bearer <token>` accepted.
+- Multilevel caching: results are written to L0 (disk) first; L1 (webdav)
+  receives writes on cache pressure/backfill (`SCCACHE_CACHE_SIZE` small
+  forces observable L1 writes). Remote hits require an L0 miss.
+- `CARGO_INCREMENTAL=0` (or `SCCACHE_CACHE_SIZE` defaults) is required for
+  cacheable compiles; incremental builds are non-cacheable.
+
+Verified end-to-end on this machine: cold build populated L1 (12 writes, 0
+failures), then a build with an empty `SCCACHE_DIR` produced
+`L1 (webdav) hits = 3` with correct artifacts.
+
 ## Compatibility process
 
 1. Pin an exact sccache release in the action build/release configuration.

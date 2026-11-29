@@ -89,6 +89,8 @@ pub enum PutMapping {
 pub struct ObjectRecord {
     pub digest: BlobDigest,
     pub size_bytes: i64,
+    /// Unix seconds; `last_access_at` when present, else `created_at`.
+    pub modified_at: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -322,7 +324,8 @@ impl MetadataStore {
         object_key: &str,
     ) -> Result<Option<ObjectRecord>, MetadataError> {
         let row = sqlx::query(
-            "SELECT blob_digest, size_bytes FROM cache_objects
+            "SELECT blob_digest, size_bytes, COALESCE(last_access_at, created_at) AS modified_at
+             FROM cache_objects
              WHERE tenant_id = ? AND namespace = ? AND object_key = ?",
         )
         .bind(tenant_id)
@@ -349,6 +352,7 @@ impl MetadataStore {
         Ok(Some(ObjectRecord {
             digest,
             size_bytes: row.get("size_bytes"),
+            modified_at: row.get("modified_at"),
         }))
     }
 
@@ -455,7 +459,9 @@ impl MetadataStore {
         limit: i64,
     ) -> Result<Vec<(String, String, ObjectRecord)>, MetadataError> {
         let rows = sqlx::query(
-            "SELECT namespace, object_key, blob_digest, size_bytes FROM cache_objects
+            "SELECT namespace, object_key, blob_digest, size_bytes,
+                    COALESCE(last_access_at, created_at) AS modified_at
+             FROM cache_objects
              WHERE tenant_id = ? ORDER BY namespace, object_key LIMIT ?",
         )
         .bind(tenant_id)
@@ -470,6 +476,7 @@ impl MetadataStore {
                     ObjectRecord {
                         digest: parse_digest(&r.get::<String, _>("blob_digest"))?,
                         size_bytes: r.get("size_bytes"),
+                        modified_at: r.get("modified_at"),
                     },
                 ))
             })
@@ -477,22 +484,23 @@ impl MetadataStore {
     }
 
     /// Object keys under `dir_prefix` (a directory path like `a/b`, or `""`
-    /// for the namespace root). Returns `(object_key, size_bytes)` pairs,
-    /// bounded by `limit`. Used by PROPFIND collection listings.
+    /// for the namespace root). Returns `(object_key, size_bytes, modified_at)`
+    /// tuples, bounded by `limit`. Used by PROPFIND collection listings.
     pub async fn list_child_keys(
         &self,
         tenant_id: &str,
         namespace: &str,
         dir_prefix: &str,
         limit: i64,
-    ) -> Result<Vec<(String, i64)>, MetadataError> {
+    ) -> Result<Vec<(String, i64, i64)>, MetadataError> {
         let prefix = if dir_prefix.is_empty() {
             String::new()
         } else {
             format!("{dir_prefix}/")
         };
         let rows = sqlx::query(
-            "SELECT object_key, size_bytes FROM cache_objects
+            "SELECT object_key, size_bytes, COALESCE(last_access_at, created_at) AS modified_at
+             FROM cache_objects
              WHERE tenant_id = ? AND namespace = ? AND substr(object_key, 1, ?) = ?
              ORDER BY object_key LIMIT ?",
         )
@@ -505,7 +513,13 @@ impl MetadataStore {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|r| (r.get::<String, _>("object_key"), r.get("size_bytes")))
+            .map(|r| {
+                (
+                    r.get::<String, _>("object_key"),
+                    r.get("size_bytes"),
+                    r.get("modified_at"),
+                )
+            })
             .collect())
     }
 

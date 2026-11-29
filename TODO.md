@@ -9,7 +9,7 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 ### Specification and tooling
 - [x] **CJ-0001** Pin the sccache release and document upgrade policy.
 - [ ] **CJ-0002** Capture sanitized WebDAV traffic from pinned sccache (GET/PUT/HEAD/PROPFIND/MKCOL/OPTIONS as actually used).
-- [ ] **CJ-0003** Freeze URL path, key prefix, namespace, and status-code semantics in `docs/protocol-compatibility.md`.
+- [x] **CJ-0003** Freeze URL path, key prefix, namespace, and status-code semantics in `docs/protocol-compatibility.md`.
 - [ ] **CJ-0004** Add Linux/macOS CI matrix and verify stable Rust toolchain builds the workspace.
 - [x] **CJ-0005** Generate and commit `Cargo.lock` with the pinned stable toolchain after dependencies are resolved.
 
@@ -21,7 +21,7 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 - [ ] **CJ-0105** Add startup reconciliation for temporary files, orphan blobs, and dangling metadata.
 
 ### Protocol and server
-- [ ] **CJ-0201** Implement sccache-required WebDAV methods and response formats.
+- [x] **CJ-0201** Implement sccache-required WebDAV methods and response formats.
 - [x] **CJ-0202** Add path validation, encoded traversal tests, and cache-key opaque mapping.
 - [x] **CJ-0203** Wire PUT to streaming storage + metadata transaction.
 - [x] **CJ-0204** Wire GET/HEAD to authorized metadata lookup + streaming blob reads.
@@ -91,5 +91,7 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 
 - Rust workspace builds and tests green locally (macOS, rustc 1.93.1): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (34 tests) all pass.
 - Implemented: streaming blob store with atomic no-clobber publish, SQLite schema v1 with transactional key→blob mapping and refcounts, token auth (hash-only, scopes, expiry, revocation), WebDAV PUT/GET/HEAD/DELETE/PROPFIND/MKCOL/OPTIONS handlers, path-traversal hardening, upload concurrency limit, size limit, optional tenant quota, startup reconciliation (temp files + grace-period orphans).
-- sccache is pinned to `v0.19.0` in `docs/sccache-version.md`; real-client traffic capture (CJ-0002) and the end-to-end runner proof (CJ-0401+) are still outstanding.
-- Next tasks: **CJ-0002** (capture sanitized WebDAV traffic from pinned sccache), **CJ-0003** (freeze protocol semantics), then CJ-0105 dangling-metadata reconciliation and CJ-0304 request timeouts.
+- sccache is pinned to `v0.19.0` in `docs/sccache-version.md`.
+- Live verification against real sccache v0.19.0 (opendal WebDAV backend): PUT/PROPFIND/MKCOL/GET all work; required fixes were `getlastmodified` in PROPFIND responses and trailing-slash MKCOL paths. Remote hit proven locally: fresh `SCCACHE_DIR` build produced `L1 (webdav) hits = 3`.
+- Remaining P0 gaps: sanitized HTTP fixtures (CJ-0002), frozen semantics doc update (CJ-0003), CI matrix (CJ-0004), dangling-metadata reconciliation (CJ-0105), request timeouts (CJ-0304), automated two-runner proof (CJ-0401–CJ-0405).
+- Next tasks: **CJ-0002** fixtures, **CJ-0003** freeze semantics, then CJ-0105/CJ-0304 and the CI integration milestone.

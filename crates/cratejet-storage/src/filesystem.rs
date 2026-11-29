@@ -35,6 +35,12 @@ impl FilesystemBlobStore {
         self.blobs_dir().join(prefix).join(suffix)
     }
 
+    /// Create the storage directory layout. Called at server startup so
+    /// readiness probes and the first upload find a usable root.
+    pub async fn prepare(&self) -> Result<(), StorageError> {
+        self.ensure_root().await
+    }
+
     async fn ensure_root(&self) -> Result<(), StorageError> {
         tokio::fs::create_dir_all(self.blobs_dir()).await?;
         tokio::fs::create_dir_all(self.tmp_dir()).await?;

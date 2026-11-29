@@ -362,6 +362,7 @@ dependencies = [
  "cratejet-protocol",
  "cratejet-storage",
  "futures-util",
+ "httpdate",
  "serde_json",
  "tokio",
  "tokio-util",

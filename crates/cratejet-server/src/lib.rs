@@ -1089,6 +1089,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn delete_removes_object() {
+        let (state, _dir) = test_state().await;
+        let app = router(state.clone());
+        let token = issue(&state.auth, cratejet_auth::Scopes::READ_WRITE).await;
+        app.clone()
+            .oneshot(put_request(&token, "/cache/org/repo/gone", b"bytes"))
+            .await
+            .expect("put");
+
+        let delete = HttpRequest::builder()
+            .method(Method::DELETE)
+            .uri("/cache/org/repo/gone")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("delete");
+        let response = app.clone().oneshot(delete).await.expect("delete");
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+        let get = HttpRequest::builder()
+            .method(Method::GET)
+            .uri("/cache/org/repo/gone")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("get");
+        let response = app.oneshot(get).await.expect("get");
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
     async fn reconcile_removes_interrupted_upload_temps() {
         let (state, _dir) = test_state().await;
         let tmp = state.storage.root().join("tmp");

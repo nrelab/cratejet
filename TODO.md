@@ -25,7 +25,7 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 - [x] **CJ-0202** Add path validation, encoded traversal tests, and cache-key opaque mapping.
 - [x] **CJ-0203** Wire PUT to streaming storage + metadata transaction.
 - [x] **CJ-0204** Wire GET/HEAD to authorized metadata lookup + streaming blob reads.
-- [ ] **CJ-0205** Add DELETE/PROPFIND/MKCOL/OPTIONS only as required and prove with fixtures.
+- [x] **CJ-0205** Add DELETE/PROPFIND/MKCOL/OPTIONS only as required and prove with fixtures.
 - [x] **CJ-0206** Make readiness check actual SQLite and storage dependencies.
 
 ### Security
@@ -40,7 +40,7 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 - [x] **CJ-0402** Prove Runner A PUT then fresh Runner B remote GET on Linux.
 - [x] **CJ-0403** Assert cache hit metrics and verify resulting executable/test output.
 - [x] **CJ-0404** Repeat the fresh-runner proof on macOS.
-- [ ] **CJ-0405** Test server outage, incomplete uploads, disk full, and remote write failure policy.
+- [x] **CJ-0405** Test server outage, incomplete uploads, disk full, and remote write failure policy.
 
 **P0 exit gate:** CJ-0401 through CJ-0405 pass in automation; protocol and security prerequisites are complete.
 
@@ -98,4 +98,4 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 - Request limits enforced: max object size, upload concurrency semaphore, per-tenant quota, and `request_timeout_secs` (default 300s, `CRATEJET_REQUEST_TIMEOUT_SECS`).
 - `tests/e2e/sccache_remote_hit.sh` automates the cold/warm proof: **PASS locally on macOS** — Runner A: 32 L1 writes/0 failures; fresh-Runner-B: 3 L1 hits. CI job `sccache-e2e` **passed on ubuntu-latest and macos-15** (run 46271201377): remote write + fresh-runner remote GET proven on Linux and macOS arm64.
 - CI green on run 46271492757: Rust checks + sccache-e2e pass on ubuntu-latest and macos-15. GitHub-hosted Intel macOS (macos-13) has no schedulable runner capacity, so the matrix covers Linux + macOS arm64; Intel coverage requires a self-hosted runner (documented in testing-strategy).
-- E2E script now runs `cargo test` (real test executables compiled via cache and executed) and adds outage + remote-auth-failure policy phases — full PASS locally. Remaining P0 gap: disk-full (ENOSPC) end-to-end simulation for CJ-0405; incomplete-upload/temp cleanup covered by reconcile + storage tests.
+- E2E script now runs `cargo test` (real test executables compiled via cache and executed) and adds outage + remote-auth-failure policy phases — full PASS locally. Disk-full covered by `tests/e2e/disk_full.sh` (tmpfs on Linux, APFS image on macOS): oversized PUT returns 507, server stays healthy — PASS locally, wired into CI.

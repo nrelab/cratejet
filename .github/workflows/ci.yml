@@ -48,3 +48,19 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Run cold/warm remote-hit proof (CJ-0401..CJ-0404)
         run: bash tests/e2e/sccache_remote_hit.sh
+
+  disk-full:
+    name: disk-full failure policy (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Run ENOSPC failure-policy proof (CJ-0405)
+        run: bash tests/e2e/disk_full.sh

@@ -22,14 +22,17 @@ authors = ["CrateJet contributors"]
 anyhow = "1"
 async-trait = "0.1"
 axum = { version = "0.8", features = ["http1", "http2", "tokio"] }
+base64 = "0.22"
 blake3 = "1"
 bytes = "1"
 clap = { version = "4", features = ["derive", "env"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+futures-util = "0.3"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "sqlite"] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "fs", "io-util"] }
+tokio-util = { version = "0.7", features = ["io"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["trace", "limit", "request-id"] }
 tracing = "0.1"

@@ -8,12 +8,19 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+base64.workspace = true
 cratejet-auth = { path = "../cratejet-auth" }
 cratejet-core = { path = "../cratejet-core" }
 cratejet-metadata = { path = "../cratejet-metadata" }
 cratejet-protocol = { path = "../cratejet-protocol" }
 cratejet-storage = { path = "../cratejet-storage" }
+futures-util.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tower = { workspace = true, features = ["util"] }

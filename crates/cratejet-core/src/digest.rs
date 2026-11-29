@@ -11,6 +11,11 @@ impl BlobDigest {
         Self(blake3::hash(bytes).to_hex().to_string())
     }
 
+    /// Finalize a streaming BLAKE3 hasher into a digest.
+    pub fn from_hasher(hasher: blake3::Hasher) -> Self {
+        Self(hasher.finalize().to_hex().to_string())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

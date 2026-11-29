@@ -7,33 +7,33 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 ## P0 — First end-to-end remote cache proof
 
 ### Specification and tooling
-- [ ] **CJ-0001** Pin the sccache release and document upgrade policy.
+- [x] **CJ-0001** Pin the sccache release and document upgrade policy.
 - [ ] **CJ-0002** Capture sanitized WebDAV traffic from pinned sccache (GET/PUT/HEAD/PROPFIND/MKCOL/OPTIONS as actually used).
 - [ ] **CJ-0003** Freeze URL path, key prefix, namespace, and status-code semantics in `docs/protocol-compatibility.md`.
 - [ ] **CJ-0004** Add Linux/macOS CI matrix and verify stable Rust toolchain builds the workspace.
-- [ ] **CJ-0005** Generate and commit `Cargo.lock` with the pinned stable toolchain after dependencies are resolved.
+- [x] **CJ-0005** Generate and commit `Cargo.lock` with the pinned stable toolchain after dependencies are resolved.
 
 ### Storage and metadata
-- [ ] **CJ-0101** Replace bootstrap byte-oriented storage methods with bounded async streaming APIs.
-- [ ] **CJ-0102** Implement atomic no-clobber blob publication under concurrent identical uploads.
-- [ ] **CJ-0103** Add complete SQLite migrations, foreign keys, indexes, and schema versioning.
-- [ ] **CJ-0104** Implement transactional cache-key mapping and blob reference counts.
+- [x] **CJ-0101** Replace bootstrap byte-oriented storage methods with bounded async streaming APIs.
+- [x] **CJ-0102** Implement atomic no-clobber blob publication under concurrent identical uploads.
+- [x] **CJ-0103** Add complete SQLite migrations, foreign keys, indexes, and schema versioning.
+- [x] **CJ-0104** Implement transactional cache-key mapping and blob reference counts.
 - [ ] **CJ-0105** Add startup reconciliation for temporary files, orphan blobs, and dangling metadata.
 
 ### Protocol and server
 - [ ] **CJ-0201** Implement sccache-required WebDAV methods and response formats.
-- [ ] **CJ-0202** Add path validation, encoded traversal tests, and cache-key opaque mapping.
-- [ ] **CJ-0203** Wire PUT to streaming storage + metadata transaction.
-- [ ] **CJ-0204** Wire GET/HEAD to authorized metadata lookup + streaming blob reads.
+- [x] **CJ-0202** Add path validation, encoded traversal tests, and cache-key opaque mapping.
+- [x] **CJ-0203** Wire PUT to streaming storage + metadata transaction.
+- [x] **CJ-0204** Wire GET/HEAD to authorized metadata lookup + streaming blob reads.
 - [ ] **CJ-0205** Add DELETE/PROPFIND/MKCOL/OPTIONS only as required and prove with fixtures.
-- [ ] **CJ-0206** Make readiness check actual SQLite and storage dependencies.
+- [x] **CJ-0206** Make readiness check actual SQLite and storage dependencies.
 
 ### Security
-- [ ] **CJ-0301** Implement token generation and hash-only persistence.
-- [ ] **CJ-0302** Implement expiry, revocation, tenant binding, namespace prefix, read/write scopes.
-- [ ] **CJ-0303** Implement auth middleware and verify authorization before object lookup.
+- [x] **CJ-0301** Implement token generation and hash-only persistence.
+- [x] **CJ-0302** Implement expiry, revocation, tenant binding, namespace prefix, read/write scopes.
+- [x] **CJ-0303** Implement auth middleware and verify authorization before object lookup.
 - [ ] **CJ-0304** Enforce request size, upload concurrency, timeouts, and tenant quotas.
-- [ ] **CJ-0305** Add cross-tenant, revoked-token, read-only, and path traversal security tests.
+- [x] **CJ-0305** Add cross-tenant, revoked-token, read-only, and path traversal security tests.
 
 ### Integration (milestone)
 - [ ] **CJ-0401** Add sccache cold-build / warm-build integration test.
@@ -89,6 +89,7 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 
 ## Current state
 
-- Scaffold created; Rust toolchain was not available in the file-generation environment.
-- No Rust compile, test, protocol compatibility, or benchmark result is claimed.
-- The next task is **CJ-0001** followed by CJ-0002, then the first storage/server vertical slice.
+- Rust workspace builds and tests green locally (macOS, rustc 1.93.1): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (34 tests) all pass.
+- Implemented: streaming blob store with atomic no-clobber publish, SQLite schema v1 with transactional key→blob mapping and refcounts, token auth (hash-only, scopes, expiry, revocation), WebDAV PUT/GET/HEAD/DELETE/PROPFIND/MKCOL/OPTIONS handlers, path-traversal hardening, upload concurrency limit, size limit, optional tenant quota, startup reconciliation (temp files + grace-period orphans).
+- sccache is pinned to `v0.19.0` in `docs/sccache-version.md`; real-client traffic capture (CJ-0002) and the end-to-end runner proof (CJ-0401+) are still outstanding.
+- Next tasks: **CJ-0002** (capture sanitized WebDAV traffic from pinned sccache), **CJ-0003** (freeze protocol semantics), then CJ-0105 dangling-metadata reconciliation and CJ-0304 request timeouts.

@@ -6,5 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+cratejet-core = { path = "../cratejet-core" }
 sqlx.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+uuid.workspace = true

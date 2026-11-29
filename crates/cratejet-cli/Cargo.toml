@@ -12,6 +12,8 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+cratejet-auth = { path = "../cratejet-auth" }
+cratejet-metadata = { path = "../cratejet-metadata" }
 cratejet-server = { path = "../cratejet-server" }
 tokio.workspace = true
 tracing-subscriber.workspace = true

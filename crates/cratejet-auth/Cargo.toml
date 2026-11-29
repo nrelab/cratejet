@@ -7,4 +7,9 @@ license.workspace = true
 
 [dependencies]
 blake3.workspace = true
+cratejet-metadata = { path = "../cratejet-metadata" }
 thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

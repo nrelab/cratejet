@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+blake3.workspace = true
 cratejet-core = { path = "../cratejet-core" }
 thiserror.workspace = true
 tokio.workspace = true

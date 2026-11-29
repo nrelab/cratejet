@@ -4,6 +4,9 @@
 
 Implement only the WebDAV behavior required by a pinned sccache version. Do not claim full RFC 4918 compliance unless the full test suite is implemented.
 
+The pinned client version and upgrade policy live in
+[`sccache-version.md`](sccache-version.md). Current pin: `v0.19.0`.
+
 Upstream references:
 - [sccache WebDAV backend](https://github.com/mozilla/sccache/blob/main/docs/Webdav.md)
 - [sccache configuration](https://github.com/mozilla/sccache/blob/main/docs/Configuration.md)

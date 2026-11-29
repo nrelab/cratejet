@@ -14,7 +14,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-13, macos-15]
+        # GitHub-hosted Intel macOS (macos-13) has no schedulable capacity;
+        # macos-15 covers Apple Silicon. See docs/testing-strategy.md.
+        os: [ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

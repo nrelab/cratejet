@@ -10,7 +10,7 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 - [x] **CJ-0001** Pin the sccache release and document upgrade policy.
 - [x] **CJ-0002** Capture sanitized WebDAV traffic from pinned sccache (GET/PUT/HEAD/PROPFIND/MKCOL/OPTIONS as actually used).
 - [x] **CJ-0003** Freeze URL path, key prefix, namespace, and status-code semantics in `docs/protocol-compatibility.md`.
-- [ ] **CJ-0004** Add Linux/macOS CI matrix and verify stable Rust toolchain builds the workspace.
+- [x] **CJ-0004** Add Linux/macOS CI matrix and verify stable Rust toolchain builds the workspace.
 - [x] **CJ-0005** Generate and commit `Cargo.lock` with the pinned stable toolchain after dependencies are resolved.
 
 ### Storage and metadata
@@ -97,4 +97,5 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 - Startup reconciliation now covers temp files, grace-period orphans, and dangling metadata (mappings → missing blobs); concurrent `put_mapping` uses `BEGIN IMMEDIATE` after a live `SQLITE_BUSY` failure was found and fixed (27 concurrent L1 writes, 0 failures).
 - Request limits enforced: max object size, upload concurrency semaphore, per-tenant quota, and `request_timeout_secs` (default 300s, `CRATEJET_REQUEST_TIMEOUT_SECS`).
 - `tests/e2e/sccache_remote_hit.sh` automates the cold/warm proof: **PASS locally on macOS** — Runner A: 32 L1 writes/0 failures; fresh-Runner-B: 3 L1 hits. CI job `sccache-e2e` **passed on ubuntu-latest and macos-15** (run 46271201377): remote write + fresh-runner remote GET proven on Linux and macOS arm64.
-- Remaining P0 gaps: macos-13 runner substitution pending next CI run (CJ-0004), stronger output verification (CJ-0403), failure-policy tests (CJ-0405).
+- CI green on run 46271492757: Rust checks + sccache-e2e pass on ubuntu-latest and macos-15. GitHub-hosted Intel macOS (macos-13) has no schedulable runner capacity, so the matrix covers Linux + macOS arm64; Intel coverage requires a self-hosted runner (documented in testing-strategy).
+- Remaining P0 gaps: stronger output verification (CJ-0403), failure-policy tests (CJ-0405).

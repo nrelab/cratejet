@@ -37,7 +37,7 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 
 ### Integration (milestone)
 - [x] **CJ-0401** Add sccache cold-build / warm-build integration test.
-- [ ] **CJ-0402** Prove Runner A PUT then fresh Runner B remote GET on Linux.
+- [x] **CJ-0402** Prove Runner A PUT then fresh Runner B remote GET on Linux.
 - [ ] **CJ-0403** Assert cache hit metrics and verify resulting executable/test output.
 - [x] **CJ-0404** Repeat the fresh-runner proof on macOS.
 - [ ] **CJ-0405** Test server outage, incomplete uploads, disk full, and remote write failure policy.
@@ -96,5 +96,5 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 - 356 sanitized request/response fixtures captured in `tests/fixtures/webdav/` (CJ-0002); capture/packaging scripts in `scripts/`.
 - Startup reconciliation now covers temp files, grace-period orphans, and dangling metadata (mappings → missing blobs); concurrent `put_mapping` uses `BEGIN IMMEDIATE` after a live `SQLITE_BUSY` failure was found and fixed (27 concurrent L1 writes, 0 failures).
 - Request limits enforced: max object size, upload concurrency semaphore, per-tenant quota, and `request_timeout_secs` (default 300s, `CRATEJET_REQUEST_TIMEOUT_SECS`).
-- `tests/e2e/sccache_remote_hit.sh` automates the cold/warm proof: **PASS locally on macOS** — Runner A: 32 L1 writes/0 failures; fresh-Runner-B: 3 L1 hits. CI job `sccache-e2e` runs it on ubuntu-latest + macos-14 (pending first CI run for CJ-0402/CJ-0404-in-automation).
-- Remaining P0 gaps: CI matrix verification (CJ-0004), stronger output verification (CJ-0403), failure-policy tests (CJ-0405), two-runner CI proof on Linux (CJ-0402).
+- `tests/e2e/sccache_remote_hit.sh` automates the cold/warm proof: **PASS locally on macOS** — Runner A: 32 L1 writes/0 failures; fresh-Runner-B: 3 L1 hits. CI job `sccache-e2e` **passed on ubuntu-latest and macos-15** (run 46271201377): remote write + fresh-runner remote GET proven on Linux and macOS arm64.
+- Remaining P0 gaps: macos-13 runner substitution pending next CI run (CJ-0004), stronger output verification (CJ-0403), failure-policy tests (CJ-0405).

@@ -1,0 +1,69 @@
+name: Docker image
+
+on:
+  push:
+    paths:
+      - "docker/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/docker.yml"
+  pull_request:
+    paths:
+      - "docker/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/docker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build release binary (${{ matrix.arch }})
+        run: cargo build --release --locked -p cratejet-cli
+      - name: Stage binary for image
+        run: |
+          mkdir -p docker-bin
+          cp target/release/cratejet docker-bin/cratejet
+          file docker-bin/cratejet
+      - name: Build image
+        run: docker build -f docker/Dockerfile.prebuilt -t cratejet:ci .
+      - name: Smoke test container
+        run: |
+          docker run -d --name cj -p 8080:8080 -v cj-data:/var/lib/cratejet cratejet:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8080/health/ready && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/health/ready
+          # Non-root check
+          test "$(docker exec cj id -u)" = "10001"
+          # Issue a token inside the container against the mounted db path
+          TOKEN=$(docker exec cj cratejet token create --tenant smoke --name ci --scopes read,write \
+            | grep -oE 'cj_[a-f0-9]{64}')
+          test -n "$TOKEN"
+          # Unauthenticated request must be rejected
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -X PROPFIND -H 'Depth: 0' http://127.0.0.1:8080/cache/)
+          test "$CODE" = "401"
+          # Authenticated PROPFIND on the collection root must succeed
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -X PROPFIND -H "Authorization: Bearer $TOKEN" -H 'Depth: 0' http://127.0.0.1:8080/cache/)
+          test "$CODE" = "207"
+          docker logs cj || true
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs cj || true

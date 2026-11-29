@@ -8,13 +8,12 @@ services:
     ports:
       - "8080:8080"
     environment:
-      CRATEJET_BIND: "0.0.0.0:8080"
-      CRATEJET_DATA_DIR: "/var/lib/cratejet"
+      # Defaults baked into the image point at /var/lib/cratejet; override
+      # only what you need (e.g. CRATEJET_KEY_PREFIX, CRATEJET_TENANT_QUOTA_BYTES).
       RUST_LOG: "info"
     volumes:
       - cratejet-data:/var/lib/cratejet
     # Add HTTPS through a trusted reverse proxy before exposing this service publicly.
-    # Add a real healthcheck after readiness includes SQLite and storage dependencies.
 
 volumes:
   cratejet-data:

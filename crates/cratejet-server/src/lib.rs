@@ -1089,6 +1089,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reconcile_removes_interrupted_upload_temps() {
+        let (state, _dir) = test_state().await;
+        let tmp = state.storage.root().join("tmp");
+        tokio::fs::create_dir_all(&tmp).await.expect("mkdir tmp");
+        let leftover = tmp.join("interrupted-upload");
+        tokio::fs::write(&leftover, b"partial")
+            .await
+            .expect("seed temp");
+
+        reconcile(&state).await.expect("reconcile");
+
+        assert!(!leftover.exists());
+        assert!(
+            state
+                .storage
+                .list_temp_files()
+                .await
+                .expect("list")
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
     async fn stalled_upload_times_out() {
         let (state, _dir) = test_state().await;
         let mut timed_state = state.clone();

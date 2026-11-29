@@ -104,8 +104,10 @@ stats() { "$SCCACHE_BIN" --show-stats | grep -E "$1" | awk '{print $NF}'; }
 # --- Runner A: cold build ----------------------------------------------------
 export SCCACHE_DIR="$WORK/l0-a"
 export CARGO_TARGET_DIR="$WORK/target-a"
-echo ">> cold build (Runner A)"
-cargo build $WORKSPACE_PKGGS --quiet
+echo ">> cold test run (Runner A)"
+cargo test $WORKSPACE_PKGGS --quiet 2>&1 | tee "$WORK/test-a.log" | tail -3
+[[ "$(grep -c 'test result: ok' "$WORK/test-a.log")" -ge 3 ]] \
+    || { echo "FAIL: Runner A tests did not pass"; exit 1; }
 
 # Give opendal's async L1 writer a moment, then read stats.
 sleep 2
@@ -123,8 +125,10 @@ export SCCACHE_DIR="$WORK/l0-b"
 touch crates/cratejet-core/src/lib.rs crates/cratejet-protocol/src/lib.rs crates/cratejet-storage/src/lib.rs
 # Reuse target-a so --out-dir (part of the cache key) is identical.
 export CARGO_TARGET_DIR="$WORK/target-a"
-echo ">> warm build (fresh Runner B local cache)"
-cargo build $WORKSPACE_PKGGS --quiet
+echo ">> warm test run (fresh Runner B local cache)"
+cargo test $WORKSPACE_PKGGS --quiet 2>&1 | tee "$WORK/test-b.log" | tail -3
+[[ "$(grep -c 'test result: ok' "$WORK/test-b.log")" -ge 3 ]] \
+    || { echo "FAIL: Runner B tests did not pass"; exit 1; }
 sleep 1
 "$SCCACHE_BIN" --show-stats > "$WORK/stats-b.txt"
 L1_HITS_B="$(stats 'L1 .webdav. hits')"
@@ -148,4 +152,42 @@ for pkg in cratejet-core cratejet-protocol cratejet-storage; do
         exit 1
     fi
 done
-echo "PASS: remote write + remote hit verified (work dir: $WORK)"
+
+# --- CJ-0405: server outage must not break the build -------------------------
+echo ">> outage test (server down, fresh local cache)"
+kill "$SERVER_PID" 2>/dev/null || true
+wait "$SERVER_PID" 2>/dev/null || true
+"$SCCACHE_BIN" --stop-server >/dev/null 2>&1 || true
+export SCCACHE_DIR="$WORK/l0-outage"
+touch crates/cratejet-core/src/lib.rs crates/cratejet-protocol/src/lib.rs crates/cratejet-storage/src/lib.rs
+if ! cargo test $WORKSPACE_PKGGS --quiet >/dev/null 2>&1; then
+    echo "FAIL: build failed while remote cache was unavailable"
+    exit 1
+fi
+echo ">> outage test passed (compilation succeeded with remote down)"
+
+# --- CJ-0405: remote auth failure must not break the build -------------------
+echo ">> write-failure policy test (invalid token, fresh local cache)"
+"$CRATEJET_BIN" serve \
+    --bind "$BIND" \
+    --database "$WORK/meta.db" \
+    --storage-root "$WORK/storage" \
+    --endpoint-prefix /cache \
+    >"$WORK/server2.log" 2>&1 &
+SERVER_PID=$!
+for _ in $(seq 1 50); do
+    curl -fsS "http://${BIND}/health/ready" >/dev/null 2>&1 && break
+    sleep 0.2
+done
+"$SCCACHE_BIN" --stop-server >/dev/null 2>&1 || true
+export SCCACHE_DIR="$WORK/l0-denied"
+export SCCACHE_WEBDAV_TOKEN="cj_$(printf '0%.0s' {1..64})"
+touch crates/cratejet-core/src/lib.rs crates/cratejet-protocol/src/lib.rs crates/cratejet-storage/src/lib.rs
+if ! cargo test $WORKSPACE_PKGGS --quiet >/dev/null 2>&1; then
+    echo "FAIL: build failed while remote rejected requests"
+    exit 1
+fi
+"$SCCACHE_BIN" --show-stats > "$WORK/stats-denied.txt"
+echo ">> write-failure policy passed (compilation succeeded with remote auth failures)"
+
+echo "PASS: remote write + remote hit + output + failure-policy verified (work dir: $WORK)"

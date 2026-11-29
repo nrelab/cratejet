@@ -55,7 +55,7 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 - [x] **CJ-0506** Add post step for sccache stats without leaking secrets. `action/post.js` runs `sccache --show-stats` (counters only) and appends to `$GITHUB_STEP_SUMMARY`; verified locally.
 
 ### Deployment and operations
-- [ ] **CJ-0601** Build hardened non-root Linux Docker image (AMD64/ARM64).
+- [x] **CJ-0601** Build hardened non-root Linux Docker image (AMD64/ARM64). `docker/Dockerfile` (source build, rust:1.93, stripped, bookworm-slim, uid 10001, HEALTHCHECK) + `docker/Dockerfile.prebuilt`; `docker.yml` CI builds and smoke-tests both arches on `ubuntu-24.04`/`ubuntu-24.04-arm` — health/ready, uid check, token issue, 401/207 PROPFIND verified (run 46318840915).
 - [ ] **CJ-0602** Add native Linux/macOS server release binaries.
 - [ ] **CJ-0603** Add graceful shutdown and bounded server concurrency.
 - [ ] **CJ-0604** Add persistent volume docs, backup/restore, health check, and sample reverse-proxy TLS config.

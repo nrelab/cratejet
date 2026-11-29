@@ -127,6 +127,30 @@ impl MetadataStore {
         &self.pool
     }
 
+    /// Acquire a connection inside an IMMEDIATE transaction. Unlike the
+    /// default deferred `BEGIN`, this takes the write lock up front so
+    /// `busy_timeout` applies; a deferred read-then-write transaction can
+    /// fail instantly with SQLITE_BUSY_SNAPSHOT when a concurrent writer
+    /// commits between the read and the write.
+    async fn begin_write_tx(
+        &self,
+    ) -> Result<sqlx::pool::PoolConnection<sqlx::Sqlite>, MetadataError> {
+        let mut conn = self.pool.acquire().await?;
+        sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+        Ok(conn)
+    }
+
+    async fn commit_write_tx(
+        conn: &mut sqlx::pool::PoolConnection<sqlx::Sqlite>,
+    ) -> Result<(), MetadataError> {
+        sqlx::query("COMMIT").execute(&mut **conn).await?;
+        Ok(())
+    }
+
+    async fn rollback_write_tx(conn: &mut sqlx::pool::PoolConnection<sqlx::Sqlite>) {
+        let _ = sqlx::query("ROLLBACK").execute(&mut **conn).await;
+    }
+
     async fn migrate(&self) -> Result<(), MetadataError> {
         let mut tx = self.pool.begin().await?;
         sqlx::query(
@@ -249,7 +273,33 @@ impl MetadataStore {
         digest: &BlobDigest,
         size_bytes: i64,
     ) -> Result<PutMapping, MetadataError> {
-        let mut tx = self.pool.begin().await?;
+        let mut conn = self.begin_write_tx().await?;
+        let result = self
+            .put_mapping_in_tx(
+                &mut conn, tenant_id, namespace, object_key, digest, size_bytes,
+            )
+            .await;
+        match result {
+            Ok(mapping) => {
+                Self::commit_write_tx(&mut conn).await?;
+                Ok(mapping)
+            }
+            Err(e) => {
+                Self::rollback_write_tx(&mut conn).await;
+                Err(e)
+            }
+        }
+    }
+
+    async fn put_mapping_in_tx(
+        &self,
+        conn: &mut sqlx::pool::PoolConnection<sqlx::Sqlite>,
+        tenant_id: &str,
+        namespace: &str,
+        object_key: &str,
+        digest: &BlobDigest,
+        size_bytes: i64,
+    ) -> Result<PutMapping, MetadataError> {
         let existing: Option<String> = sqlx::query_scalar(
             "SELECT blob_digest FROM cache_objects
              WHERE tenant_id = ? AND namespace = ? AND object_key = ?",
@@ -257,14 +307,12 @@ impl MetadataStore {
         .bind(tenant_id)
         .bind(namespace)
         .bind(object_key)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **conn)
         .await?;
         if let Some(existing_digest) = existing {
             if existing_digest == digest.as_str() {
-                tx.commit().await?;
                 return Ok(PutMapping::ExistingSame);
             }
-            tx.rollback().await?;
             return Ok(PutMapping::Conflict {
                 existing_digest: parse_digest(&existing_digest)?,
             });
@@ -279,15 +327,14 @@ impl MetadataStore {
         .bind(digest.as_str())
         .bind(size_bytes)
         .bind(unix_now())
-        .execute(&mut *tx)
+        .execute(&mut **conn)
         .await?;
         let recorded_size: i64 =
             sqlx::query_scalar("SELECT size_bytes FROM blobs WHERE digest = ?")
                 .bind(digest.as_str())
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **conn)
                 .await?;
         if recorded_size != size_bytes {
-            tx.rollback().await?;
             return Err(MetadataError::Integrity(format!(
                 "blob {} recorded size {recorded_size} but upload reported {size_bytes}",
                 digest.as_str()
@@ -304,16 +351,15 @@ impl MetadataStore {
         .bind(digest.as_str())
         .bind(size_bytes)
         .bind(unix_now())
-        .execute(&mut *tx)
+        .execute(&mut **conn)
         .await?;
         sqlx::query(
             "UPDATE blobs SET refcount = refcount + 1, last_access_at = ? WHERE digest = ?",
         )
         .bind(unix_now())
         .bind(digest.as_str())
-        .execute(&mut *tx)
+        .execute(&mut **conn)
         .await?;
-        tx.commit().await?;
         Ok(PutMapping::Inserted)
     }
 
@@ -364,7 +410,29 @@ impl MetadataStore {
         namespace: &str,
         object_key: &str,
     ) -> Result<Option<BlobDigest>, MetadataError> {
-        let mut tx = self.pool.begin().await?;
+        let mut conn = self.begin_write_tx().await?;
+        let result = self
+            .delete_object_in_tx(&mut conn, tenant_id, namespace, object_key)
+            .await;
+        match result {
+            Ok(digest) => {
+                Self::commit_write_tx(&mut conn).await?;
+                Ok(digest)
+            }
+            Err(e) => {
+                Self::rollback_write_tx(&mut conn).await;
+                Err(e)
+            }
+        }
+    }
+
+    async fn delete_object_in_tx(
+        &self,
+        conn: &mut sqlx::pool::PoolConnection<sqlx::Sqlite>,
+        tenant_id: &str,
+        namespace: &str,
+        object_key: &str,
+    ) -> Result<Option<BlobDigest>, MetadataError> {
         let row = sqlx::query(
             "SELECT blob_digest FROM cache_objects
              WHERE tenant_id = ? AND namespace = ? AND object_key = ?",
@@ -372,10 +440,9 @@ impl MetadataStore {
         .bind(tenant_id)
         .bind(namespace)
         .bind(object_key)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **conn)
         .await?;
         let Some(row) = row else {
-            tx.rollback().await?;
             return Ok(None);
         };
         let digest_str: String = row.get("blob_digest");
@@ -386,13 +453,12 @@ impl MetadataStore {
         .bind(tenant_id)
         .bind(namespace)
         .bind(object_key)
-        .execute(&mut *tx)
+        .execute(&mut **conn)
         .await?;
         sqlx::query("UPDATE blobs SET refcount = MAX(refcount - 1, 0) WHERE digest = ?")
             .bind(&digest_str)
-            .execute(&mut *tx)
+            .execute(&mut **conn)
             .await?;
-        tx.commit().await?;
         Ok(Some(parse_digest(&digest_str)?))
     }
 
@@ -521,6 +587,16 @@ impl MetadataStore {
                 )
             })
             .collect())
+    }
+
+    /// All tenant IDs, used by startup reconciliation to enumerate tenants
+    /// whose object mappings must be checked for dangling blob references.
+    pub async fn list_tenant_ids(&self) -> Result<Vec<String>, MetadataError> {
+        let rows =
+            sqlx::query_scalar::<_, String>("SELECT tenant_id FROM tenants ORDER BY tenant_id")
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows)
     }
 
     pub async fn ping(&self) -> Result<(), MetadataError> {
@@ -719,5 +795,23 @@ mod tests {
             .expect("record");
         assert!(revoked.revoked_at.is_some());
         assert!(!store.revoke_token("tok-1").await.expect("re-revoke"));
+    }
+
+    #[tokio::test]
+    async fn concurrent_put_mappings_do_not_fail() {
+        let store = test_store("concurrent-put").await;
+        let mut handles = Vec::new();
+        for i in 0..64 {
+            let store = store.clone();
+            handles.push(tokio::spawn(async move {
+                let digest = BlobDigest::of_bytes(format!("blob-{i}").as_bytes());
+                store
+                    .put_mapping("tenant-a", "ns", &format!("key-{i}"), &digest, 10)
+                    .await
+            }));
+        }
+        for handle in handles {
+            handle.await.expect("join").expect("put_mapping");
+        }
     }
 }

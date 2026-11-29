@@ -39,6 +39,10 @@ pub struct ServerConfig {
     pub tenant_quota_bytes: Option<i64>,
     /// Grace period before an unreferenced blob file may be reclaimed.
     pub orphan_grace_secs: i64,
+    /// Maximum duration of a single WebDAV request handler, in seconds.
+    /// Covers request-body streaming for PUT; response-body streaming for
+    /// GET is bounded by the transport, not this timer.
+    pub request_timeout_secs: u64,
 }
 
 impl Default for ServerConfig {
@@ -50,6 +54,7 @@ impl Default for ServerConfig {
             max_concurrent_uploads: 8,
             tenant_quota_bytes: None,
             orphan_grace_secs: 3600,
+            request_timeout_secs: 300,
         }
     }
 }
@@ -117,6 +122,14 @@ async fn ready(State(state): State<AppState>) -> Response {
 // ----- WebDAV dispatch -----
 
 async fn webdav(State(state): State<AppState>, request: Request) -> Response {
+    let timeout = std::time::Duration::from_secs(state.config.request_timeout_secs.max(1));
+    match tokio::time::timeout(timeout, webdav_dispatch(state, request)).await {
+        Ok(response) => response,
+        Err(_) => error_response(StatusCode::GATEWAY_TIMEOUT, "request timed out"),
+    }
+}
+
+async fn webdav_dispatch(state: AppState, request: Request) -> Response {
     let method = request.method().clone();
     let headers = request.headers().clone();
 
@@ -251,7 +264,8 @@ async fn put_object(
                     );
                 }
                 Ok(_) => {}
-                Err(_) => {
+                Err(e) => {
+                    tracing::warn!(error = %e, "tenant usage lookup failed");
                     return error_response(StatusCode::INTERNAL_SERVER_ERROR, "metadata error");
                 }
             }
@@ -290,7 +304,10 @@ async fn put_object(
                 return error_response(StatusCode::INSUFFICIENT_STORAGE, "tenant quota exceeded");
             }
             Ok(_) => {}
-            Err(_) => return error_response(StatusCode::INTERNAL_SERVER_ERROR, "metadata error"),
+            Err(e) => {
+                tracing::warn!(error = %e, "tenant usage lookup failed");
+                return error_response(StatusCode::INTERNAL_SERVER_ERROR, "metadata error");
+            }
         }
     }
 
@@ -306,7 +323,10 @@ async fn put_object(
         .await
     {
         Ok(mapping) => mapping,
-        Err(_) => return error_response(StatusCode::INTERNAL_SERVER_ERROR, "metadata error"),
+        Err(e) => {
+            tracing::warn!(error = %e, "put_mapping failed");
+            return error_response(StatusCode::INTERNAL_SERVER_ERROR, "metadata error");
+        }
     };
 
     match mapping {
@@ -679,8 +699,46 @@ pub async fn reconcile(state: &AppState) -> anyhow::Result<()> {
         }
     }
 
-    // 3. Dangling metadata requires tenant enumeration; v1 reconciles lazily
-    //    per-request (missing blob => integrity error, never a false hit).
+    // 3. Dangling metadata: object mappings whose blob file is missing.
+    //    Delete the mapping (decrementing the refcount) so reads return a
+    //    clean miss instead of an integrity error. Bounded to 1M objects
+    //    per tenant per pass; remaining rows are handled on the next start.
+    for tenant_id in state.metadata.list_tenant_ids().await? {
+        let objects = state.metadata.list_objects(&tenant_id, 1_000_000).await?;
+        for (namespace, object_key, record) in objects {
+            match state.storage.stat(&record.digest).await {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    match state
+                        .metadata
+                        .delete_object(&tenant_id, &namespace, &object_key)
+                        .await
+                    {
+                        Ok(Some(digest)) => {
+                            let _ = state
+                                .metadata
+                                .delete_blob_row_if_unreferenced(&digest)
+                                .await;
+                            tracing::warn!(
+                                tenant = %tenant_id,
+                                namespace = %namespace,
+                                object_key = %object_key,
+                                digest = %record.digest,
+                                "removed mapping for missing blob"
+                            );
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            tracing::warn!(error = %e, "failed to remove dangling mapping");
+                        }
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, digest = %record.digest, "blob stat failed during reconcile");
+                }
+            }
+        }
+    }
     Ok(())
 }
 
@@ -983,5 +1041,70 @@ mod tests {
             .await
             .expect("put");
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn reconcile_removes_dangling_metadata() {
+        let (state, _dir) = test_state().await;
+        let app = router(state.clone());
+        let token = issue(&state.auth, cratejet_auth::Scopes::READ_WRITE).await;
+        app.clone()
+            .oneshot(put_request(&token, "/cache/org/repo/dangling", b"bytes"))
+            .await
+            .expect("put");
+        let record = state
+            .metadata
+            .get_object("tenant-a", "org/repo", "dangling")
+            .await
+            .expect("get_object")
+            .expect("record");
+
+        // Simulate blob loss: delete the file underneath the mapping.
+        assert!(state.storage.delete(&record.digest).await.expect("delete"));
+
+        // Before reconcile the read is an integrity error, not a hit.
+        let get = || {
+            HttpRequest::builder()
+                .method(Method::GET)
+                .uri("/cache/org/repo/dangling")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .expect("get")
+        };
+        let response = app.clone().oneshot(get()).await.expect("get");
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+        reconcile(&state).await.expect("reconcile");
+
+        assert!(
+            state
+                .metadata
+                .get_object("tenant-a", "org/repo", "dangling")
+                .await
+                .expect("get_object")
+                .is_none()
+        );
+        let response = app.oneshot(get()).await.expect("get");
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn stalled_upload_times_out() {
+        let (state, _dir) = test_state().await;
+        let mut timed_state = state.clone();
+        timed_state.config.request_timeout_secs = 1;
+        let app = router(timed_state);
+        let token = issue(&state.auth, cratejet_auth::Scopes::READ_WRITE).await;
+
+        // A request body that never yields data must not hang forever.
+        let stalled = futures_util::stream::pending::<Result<axum::body::Bytes, std::io::Error>>();
+        let request = HttpRequest::builder()
+            .method(Method::PUT)
+            .uri("/cache/org/repo/slow")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::from_stream(stalled))
+            .expect("request");
+        let response = app.oneshot(request).await.expect("put");
+        assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
     }
 }

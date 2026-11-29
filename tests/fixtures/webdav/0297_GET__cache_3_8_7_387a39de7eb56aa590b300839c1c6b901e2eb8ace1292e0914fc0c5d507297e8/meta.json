@@ -1,0 +1,10 @@
+{
+  "exchange": 297,
+  "method": "GET",
+  "path": "/cache/3/8/7/387a39de7eb56aa590b300839c1c6b901e2eb8ace1292e0914fc0c5d507297e8",
+  "request_body_bytes": 0,
+  "request_body_sha256": null,
+  "response_status": 200,
+  "response_body_bytes": 4426,
+  "response_body_sha256": "ac5e9d1d886e5591e713e19f7da84e03993b7d5168f0160609030a4082725c07"
+}

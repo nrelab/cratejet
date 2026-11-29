@@ -1,0 +1,10 @@
+{
+  "exchange": 269,
+  "method": "PUT",
+  "path": "/cache/6/0/e/60ef0e077101a305962e043261b1de04bd9841578e39c3d984fd6e353c79600a",
+  "request_body_bytes": 203413,
+  "request_body_sha256": "657afa90bafc6273c318cd279986edece62cfc037fb4b841fa5df759e46dc5a0",
+  "response_status": 201,
+  "response_body_bytes": 0,
+  "response_body_sha256": null
+}

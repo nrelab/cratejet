@@ -1,0 +1,9 @@
+PROPFIND /cache/b/9/5/ HTTP/1.1
+content-type: application/xml
+content-length: 91
+authorization: <redacted>
+depth: 0
+accept: */*
+user-agent: sccache/0.19.0
+host: 127.0.0.1:18081
+

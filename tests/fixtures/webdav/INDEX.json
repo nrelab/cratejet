@@ -1,0 +1,9 @@
+{
+  "exchanges": 356,
+  "skipped_5xx": 5,
+  "methods": {
+    "GET": 131,
+    "PROPFIND": 115,
+    "PUT": 110
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "exchange": 165,
+  "method": "PROPFIND",
+  "path": "/cache/5/6/4/",
+  "request_body_bytes": 91,
+  "request_body_sha256": "aaec099acc9481605c6cee7f328a0ad9aa932f5cbdee5df6c92be81bec4a7285",
+  "response_status": 207,
+  "response_body_bytes": 395,
+  "response_body_sha256": "683c4689479f6e52cfb777d8843a3f4eedd3c1f399cb2e79b46face49544e27d"
+}

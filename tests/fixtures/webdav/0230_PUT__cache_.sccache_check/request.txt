@@ -1,0 +1,7 @@
+PUT /cache/.sccache_check HTTP/1.1
+authorization: <redacted>
+content-length: 13
+accept: */*
+user-agent: sccache/0.19.0
+host: 127.0.0.1:18081
+

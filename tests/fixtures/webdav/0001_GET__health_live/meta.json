@@ -1,0 +1,10 @@
+{
+  "exchange": 1,
+  "method": "GET",
+  "path": "/health/live",
+  "request_body_bytes": 0,
+  "request_body_sha256": null,
+  "response_status": 200,
+  "response_body_bytes": 38,
+  "response_body_sha256": "be591d7d22104a19839c190e4d282a96f7f1350e51fe1c232bc56f0073398bbc"
+}

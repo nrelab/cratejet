@@ -1,0 +1,6 @@
+GET /cache/e/1/6/e16dfc95b317dabe4a56a48a238328df19487b8fdad18d011e7f1cb8359848e0 HTTP/1.1
+authorization: <redacted>
+accept: */*
+user-agent: sccache/0.19.0
+host: 127.0.0.1:18081
+

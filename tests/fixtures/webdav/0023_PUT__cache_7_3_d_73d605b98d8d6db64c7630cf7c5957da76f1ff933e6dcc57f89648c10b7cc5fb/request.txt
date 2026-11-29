@@ -1,0 +1,7 @@
+PUT /cache/7/3/d/73d605b98d8d6db64c7630cf7c5957da76f1ff933e6dcc57f89648c10b7cc5fb HTTP/1.1
+authorization: <redacted>
+content-length: 2383
+accept: */*
+user-agent: sccache/0.19.0
+host: 127.0.0.1:18081
+

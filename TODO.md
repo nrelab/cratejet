@@ -8,7 +8,7 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 
 ### Specification and tooling
 - [x] **CJ-0001** Pin the sccache release and document upgrade policy.
-- [ ] **CJ-0002** Capture sanitized WebDAV traffic from pinned sccache (GET/PUT/HEAD/PROPFIND/MKCOL/OPTIONS as actually used).
+- [x] **CJ-0002** Capture sanitized WebDAV traffic from pinned sccache (GET/PUT/HEAD/PROPFIND/MKCOL/OPTIONS as actually used).
 - [x] **CJ-0003** Freeze URL path, key prefix, namespace, and status-code semantics in `docs/protocol-compatibility.md`.
 - [ ] **CJ-0004** Add Linux/macOS CI matrix and verify stable Rust toolchain builds the workspace.
 - [x] **CJ-0005** Generate and commit `Cargo.lock` with the pinned stable toolchain after dependencies are resolved.
@@ -18,7 +18,7 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 - [x] **CJ-0102** Implement atomic no-clobber blob publication under concurrent identical uploads.
 - [x] **CJ-0103** Add complete SQLite migrations, foreign keys, indexes, and schema versioning.
 - [x] **CJ-0104** Implement transactional cache-key mapping and blob reference counts.
-- [ ] **CJ-0105** Add startup reconciliation for temporary files, orphan blobs, and dangling metadata.
+- [x] **CJ-0105** Add startup reconciliation for temporary files, orphan blobs, and dangling metadata.
 
 ### Protocol and server
 - [x] **CJ-0201** Implement sccache-required WebDAV methods and response formats.
@@ -32,14 +32,14 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 - [x] **CJ-0301** Implement token generation and hash-only persistence.
 - [x] **CJ-0302** Implement expiry, revocation, tenant binding, namespace prefix, read/write scopes.
 - [x] **CJ-0303** Implement auth middleware and verify authorization before object lookup.
-- [ ] **CJ-0304** Enforce request size, upload concurrency, timeouts, and tenant quotas.
+- [x] **CJ-0304** Enforce request size, upload concurrency, timeouts, and tenant quotas.
 - [x] **CJ-0305** Add cross-tenant, revoked-token, read-only, and path traversal security tests.
 
 ### Integration (milestone)
-- [ ] **CJ-0401** Add sccache cold-build / warm-build integration test.
+- [x] **CJ-0401** Add sccache cold-build / warm-build integration test.
 - [ ] **CJ-0402** Prove Runner A PUT then fresh Runner B remote GET on Linux.
 - [ ] **CJ-0403** Assert cache hit metrics and verify resulting executable/test output.
-- [ ] **CJ-0404** Repeat the fresh-runner proof on macOS.
+- [x] **CJ-0404** Repeat the fresh-runner proof on macOS.
 - [ ] **CJ-0405** Test server outage, incomplete uploads, disk full, and remote write failure policy.
 
 **P0 exit gate:** CJ-0401 through CJ-0405 pass in automation; protocol and security prerequisites are complete.
@@ -89,9 +89,12 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 
 ## Current state
 
-- Rust workspace builds and tests green locally (macOS, rustc 1.93.1): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (34 tests) all pass.
-- Implemented: streaming blob store with atomic no-clobber publish, SQLite schema v1 with transactional key→blob mapping and refcounts, token auth (hash-only, scopes, expiry, revocation), WebDAV PUT/GET/HEAD/DELETE/PROPFIND/MKCOL/OPTIONS handlers, path-traversal hardening, upload concurrency limit, size limit, optional tenant quota, startup reconciliation (temp files + grace-period orphans).
+- Rust workspace builds and tests green locally (macOS, rustc 1.93.1): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (38 tests) all pass.
+- Implemented: streaming blob store with atomic no-clobber publish, SQLite schema v1 with transactional key→blob mapping and refcounts, token auth (hash-only, scopes, expiry, revocation), WebDAV PUT/GET/HEAD/DELETE/PROPFIND/MKCOL/OPTIONS handlers, path-traversal hardening, upload concurrency limit, size limit, tenant quota, request timeout, startup reconciliation (temp files, grace-period orphans, dangling metadata).
 - sccache is pinned to `v0.19.0` in `docs/sccache-version.md`.
-- Live verification against real sccache v0.19.0 (opendal WebDAV backend): PUT/PROPFIND/MKCOL/GET all work; required fixes were `getlastmodified` in PROPFIND responses and trailing-slash MKCOL paths. Remote hit proven locally: fresh `SCCACHE_DIR` build produced `L1 (webdav) hits = 3`.
-- Remaining P0 gaps: sanitized HTTP fixtures (CJ-0002), frozen semantics doc update (CJ-0003), CI matrix (CJ-0004), dangling-metadata reconciliation (CJ-0105), request timeouts (CJ-0304), automated two-runner proof (CJ-0401–CJ-0405).
-- Next tasks: **CJ-0002** fixtures, **CJ-0003** freeze semantics, then CJ-0105/CJ-0304 and the CI integration milestone.
+- Live verification against real sccache v0.19.0 (opendal WebDAV backend): PUT/PROPFIND/MKCOL/GET all work; required fixes were `getlastmodified` in PROPFIND responses and trailing-slash MKCOL paths.
+- 356 sanitized request/response fixtures captured in `tests/fixtures/webdav/` (CJ-0002); capture/packaging scripts in `scripts/`.
+- Startup reconciliation now covers temp files, grace-period orphans, and dangling metadata (mappings → missing blobs); concurrent `put_mapping` uses `BEGIN IMMEDIATE` after a live `SQLITE_BUSY` failure was found and fixed (27 concurrent L1 writes, 0 failures).
+- Request limits enforced: max object size, upload concurrency semaphore, per-tenant quota, and `request_timeout_secs` (default 300s, `CRATEJET_REQUEST_TIMEOUT_SECS`).
+- `tests/e2e/sccache_remote_hit.sh` automates the cold/warm proof: **PASS locally on macOS** — Runner A: 32 L1 writes/0 failures; fresh-Runner-B: 3 L1 hits. CI job `sccache-e2e` runs it on ubuntu-latest + macos-14 (pending first CI run for CJ-0402/CJ-0404-in-automation).
+- Remaining P0 gaps: CI matrix verification (CJ-0004), stronger output verification (CJ-0403), failure-policy tests (CJ-0405), two-runner CI proof on Linux (CJ-0402).

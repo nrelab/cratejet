@@ -43,6 +43,12 @@ pub struct ServerConfig {
     /// Covers request-body streaming for PUT; response-body streaming for
     /// GET is bounded by the transport, not this timer.
     pub request_timeout_secs: u64,
+    /// Maximum number of concurrent WebDAV requests being handled. Requests
+    /// beyond the limit are rejected with 503 rather than queued.
+    pub max_concurrent_requests: usize,
+    /// Maximum time to wait for in-flight requests to finish after a
+    /// shutdown signal before aborting remaining connections.
+    pub shutdown_timeout_secs: u64,
 }
 
 impl Default for ServerConfig {
@@ -55,6 +61,8 @@ impl Default for ServerConfig {
             tenant_quota_bytes: None,
             orphan_grace_secs: 3600,
             request_timeout_secs: 300,
+            max_concurrent_requests: 256,
+            shutdown_timeout_secs: 30,
         }
     }
 }
@@ -66,6 +74,7 @@ pub struct AppState {
     pub auth: Authenticator,
     pub config: ServerConfig,
     upload_permits: Arc<Semaphore>,
+    request_permits: Arc<Semaphore>,
 }
 
 impl AppState {
@@ -76,12 +85,14 @@ impl AppState {
         config: ServerConfig,
     ) -> Self {
         let upload_permits = Arc::new(Semaphore::new(config.max_concurrent_uploads.max(1)));
+        let request_permits = Arc::new(Semaphore::new(config.max_concurrent_requests.max(1)));
         Self {
             storage: Arc::new(storage),
             metadata,
             auth,
             config,
             upload_permits,
+            request_permits,
         }
     }
 }
@@ -122,6 +133,11 @@ async fn ready(State(state): State<AppState>) -> Response {
 // ----- WebDAV dispatch -----
 
 async fn webdav(State(state): State<AppState>, request: Request) -> Response {
+    // Reject rather than queue when the server is saturated; health
+    // endpoints are separate routes and remain reachable.
+    let Ok(_permit) = state.request_permits.clone().try_acquire_owned() else {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "server busy");
+    };
     let timeout = std::time::Duration::from_secs(state.config.request_timeout_secs.max(1));
     match tokio::time::timeout(timeout, webdav_dispatch(state, request)).await {
         Ok(response) => response,
@@ -758,21 +774,54 @@ pub async fn serve(options: ServeOptions) -> anyhow::Result<()> {
     let storage = FilesystemBlobStore::new(&options.storage_root);
     storage.prepare().await?;
     let auth = Authenticator::new(metadata.clone());
+    let shutdown_timeout_secs = options.config.shutdown_timeout_secs;
     let state = AppState::new(storage, metadata, auth, options.config);
 
     if options.reconcile_on_start {
         reconcile(&state).await?;
     }
-
     let listener = TcpListener::bind(options.bind).await?;
     tracing::info!(bind = %options.bind, "CrateJet server listening");
-    axum::serve(listener, router(state))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-            tracing::info!("shutdown signal received");
-        })
-        .await?;
+    let server = axum::serve(listener, router(state)).with_graceful_shutdown(shutdown_signal());
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(shutdown_timeout_secs.max(1)),
+        server,
+    )
+    .await
+    {
+        Ok(result) => result?,
+        Err(_) => {
+            tracing::warn!("shutdown drain timed out; aborting remaining connections");
+        }
+    }
     Ok(())
+}
+
+/// Resolves on SIGINT (Ctrl-C) or, on Unix, SIGTERM (Docker/Kubernetes stop).
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    {
+        // If SIGTERM registration fails we still honor SIGINT rather than
+        // failing server startup.
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut term) => {
+                tokio::select! {
+                    _ = ctrl_c => {}
+                    _ = term.recv() => {}
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "failed to register SIGTERM handler; SIGINT only");
+                ctrl_c.await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    ctrl_c.await;
+    tracing::info!("shutdown signal received");
 }
 
 #[cfg(test)]
@@ -784,6 +833,15 @@ mod tests {
     use tower::ServiceExt;
 
     async fn test_state() -> (AppState, std::path::PathBuf) {
+        test_state_with_config(ServerConfig {
+            endpoint_prefix: "/cache".into(),
+            key_prefix: "org/repo".into(),
+            ..Default::default()
+        })
+        .await
+    }
+
+    async fn test_state_with_config(config: ServerConfig) -> (AppState, std::path::PathBuf) {
         let dir =
             std::env::temp_dir().join(format!("cratejet-server-test-{}", uuid::Uuid::new_v4()));
         tokio::fs::create_dir_all(&dir).await.expect("mkdir");
@@ -792,11 +850,6 @@ mod tests {
         let metadata = MetadataStore::open(&db).await.expect("metadata");
         let storage = FilesystemBlobStore::new(&root);
         let auth = Authenticator::new(metadata.clone());
-        let config = ServerConfig {
-            endpoint_prefix: "/cache".into(),
-            key_prefix: "org/repo".into(),
-            ..Default::default()
-        };
         (AppState::new(storage, metadata, auth, config), dir)
     }
 
@@ -1158,5 +1211,51 @@ mod tests {
             .expect("request");
         let response = app.oneshot(request).await.expect("put");
         assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+    }
+
+    #[tokio::test]
+    async fn saturated_server_rejects_with_503() {
+        let (state, _dir) = test_state_with_config(ServerConfig {
+            endpoint_prefix: "/cache".into(),
+            key_prefix: "org/repo".into(),
+            max_concurrent_requests: 1,
+            request_timeout_secs: 2,
+            ..Default::default()
+        })
+        .await;
+        let app = router(state.clone());
+        let token = issue(&state.auth, cratejet_auth::Scopes::READ_WRITE).await;
+
+        // A stalled PUT holds the only request permit until its timeout.
+        let stalled = futures_util::stream::pending::<Result<axum::body::Bytes, std::io::Error>>();
+        let slow_put = HttpRequest::builder()
+            .method(Method::PUT)
+            .uri("/cache/org/repo/slow")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::from_stream(stalled))
+            .expect("request");
+        let slow_app = app.clone();
+        let slow_task = tokio::spawn(async move { slow_app.oneshot(slow_put).await });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+        let probe = HttpRequest::builder()
+            .method(Method::from_bytes(b"PROPFIND").expect("method"))
+            .uri("/cache/org/repo/")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("request");
+        let response = app.clone().oneshot(probe).await.expect("propfind");
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // Once the stalled request times out, permits are available again.
+        let _ = slow_task.await;
+        let probe = HttpRequest::builder()
+            .method(Method::from_bytes(b"PROPFIND").expect("method"))
+            .uri("/cache/org/repo/")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("request");
+        let response = app.oneshot(probe).await.expect("propfind");
+        assert_eq!(response.status(), StatusCode::MULTI_STATUS);
     }
 }

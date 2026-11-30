@@ -57,7 +57,7 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 ### Deployment and operations
 - [x] **CJ-0601** Build hardened non-root Linux Docker image (AMD64/ARM64). `docker/Dockerfile` (source build, rust:1.93, stripped, bookworm-slim, uid 10001, HEALTHCHECK) + `docker/Dockerfile.prebuilt`; `docker.yml` CI builds and smoke-tests both arches on `ubuntu-24.04`/`ubuntu-24.04-arm` — health/ready, uid check, token issue, 401/207 PROPFIND verified (run 46318840915).
 - [x] **CJ-0602** Add native Linux/macOS server release binaries. `.github/workflows/release.yml` builds `cratejet` for `x86_64`/`aarch64` × linux-gnu/macos on tag push `v*`, packages `tar.gz` + `.sha256` + aggregate `SHA256SUMS`, publishes via `gh release create`. Build matrix verified via workflow_dispatch run 46319423720 (all 4 targets); downloaded x86_64-apple-darwin artifact passes `shasum -c` and runs `health`/`serve`. Release-publish job runs only on tags (first exercised at v0.1.0). Linux binaries target the build runner's glibc (ubuntu 24.04); musl/static builds are future work.
-- [ ] **CJ-0603** Add graceful shutdown and bounded server concurrency.
+- [x] **CJ-0603** Add graceful shutdown and bounded server concurrency. SIGTERM (Unix) + SIGINT trigger axum graceful shutdown with a bounded `shutdown_timeout_secs` (default 30s) drain; `max_concurrent_requests` (default 256, CLI `CRATEJET_MAX_CONCURRENT_REQUESTS`) rejects excess WebDAV requests with 503 via `saturated_server_rejects_with_503` test; live SIGTERM verified (clean exit <1s); fmt/clippy/`cargo test --workspace` clean (41 tests).
 - [ ] **CJ-0604** Add persistent volume docs, backup/restore, health check, and sample reverse-proxy TLS config.
 - [ ] **CJ-0605** Add config validation and safe defaults.
 

@@ -44,6 +44,10 @@ enum Command {
         no_reconcile: bool,
         #[arg(long, env = "CRATEJET_REQUEST_TIMEOUT_SECS", default_value_t = 300)]
         request_timeout_secs: u64,
+        #[arg(long, env = "CRATEJET_MAX_CONCURRENT_REQUESTS", default_value_t = 256)]
+        max_concurrent_requests: usize,
+        #[arg(long, env = "CRATEJET_SHUTDOWN_TIMEOUT_SECS", default_value_t = 30)]
+        shutdown_timeout_secs: u64,
     },
     /// Manage bearer tokens.
     Token {
@@ -93,6 +97,8 @@ async fn main() -> anyhow::Result<()> {
             orphan_grace_secs,
             no_reconcile,
             request_timeout_secs,
+            max_concurrent_requests,
+            shutdown_timeout_secs,
         } => {
             serve(ServeOptions {
                 bind,
@@ -106,6 +112,8 @@ async fn main() -> anyhow::Result<()> {
                     tenant_quota_bytes,
                     orphan_grace_secs,
                     request_timeout_secs,
+                    max_concurrent_requests,
+                    shutdown_timeout_secs,
                 },
                 reconcile_on_start: !no_reconcile,
             })

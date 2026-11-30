@@ -51,6 +51,65 @@ pub struct ServerConfig {
     pub shutdown_timeout_secs: u64,
 }
 
+impl ServerConfig {
+    /// Reject configurations that cannot work correctly or safely.
+    /// Called once at startup before any resources are opened.
+    pub fn validate(&self) -> anyhow::Result<()> {
+        let prefix = self.endpoint_prefix.trim();
+        anyhow::ensure!(
+            !prefix.is_empty() && prefix.starts_with('/'),
+            "endpoint_prefix must be an absolute path like /cache"
+        );
+        anyhow::ensure!(
+            !prefix.contains("..") && !prefix.chars().any(|c| c.is_control() || c.is_whitespace()),
+            "endpoint_prefix contains illegal characters"
+        );
+        let normalized = prefix.trim_end_matches('/');
+        anyhow::ensure!(
+            normalized.len() <= 256,
+            "endpoint_prefix is too long (max 256 chars)"
+        );
+
+        if !self.key_prefix.is_empty() {
+            let key = self.key_prefix.trim();
+            anyhow::ensure!(
+                key.len() <= 512
+                    && !key.starts_with('/')
+                    && !key.ends_with('/')
+                    && !key.contains("..")
+                    && !key.chars().any(|c| c.is_control() || c.is_whitespace()),
+                "key_prefix must be a relative path prefix like org/repo"
+            );
+        }
+
+        anyhow::ensure!(self.max_object_size > 0, "max_object_size must be > 0");
+        anyhow::ensure!(
+            self.max_concurrent_uploads >= 1,
+            "max_concurrent_uploads must be >= 1"
+        );
+        anyhow::ensure!(
+            self.max_concurrent_requests >= 1,
+            "max_concurrent_requests must be >= 1"
+        );
+        anyhow::ensure!(
+            self.request_timeout_secs >= 1,
+            "request_timeout_secs must be >= 1"
+        );
+        anyhow::ensure!(
+            self.shutdown_timeout_secs >= 1,
+            "shutdown_timeout_secs must be >= 1"
+        );
+        anyhow::ensure!(
+            self.orphan_grace_secs >= 0,
+            "orphan_grace_secs must be >= 0"
+        );
+        if let Some(quota) = self.tenant_quota_bytes {
+            anyhow::ensure!(quota > 0, "tenant_quota_bytes must be > 0 when set");
+        }
+        Ok(())
+    }
+}
+
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
@@ -770,6 +829,14 @@ pub struct ServeOptions {
 }
 
 pub async fn serve(options: ServeOptions) -> anyhow::Result<()> {
+    options.config.validate()?;
+    if options.bind.ip().is_unspecified() {
+        tracing::warn!(
+            bind = %options.bind,
+            "server is listening on all interfaces; the CrateJet HTTP API has no TLS — \
+             terminate TLS at a reverse proxy or restrict the bind address"
+        );
+    }
     let metadata = MetadataStore::open(&options.database_path).await?;
     let storage = FilesystemBlobStore::new(&options.storage_root);
     storage.prepare().await?;
@@ -1211,6 +1278,86 @@ mod tests {
             .expect("request");
         let response = app.oneshot(request).await.expect("put");
         assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+    }
+
+    #[test]
+    fn default_config_validates() {
+        ServerConfig::default()
+            .validate()
+            .expect("default config is valid");
+    }
+
+    #[test]
+    fn rejects_bad_endpoint_prefix() {
+        for bad in ["", "cache", "/../x", "/a b", "/a\tb"] {
+            let config = ServerConfig {
+                endpoint_prefix: bad.to_string(),
+                ..Default::default()
+            };
+            assert!(config.validate().is_err(), "prefix {bad:?} should fail");
+        }
+        let config = ServerConfig {
+            endpoint_prefix: format!("/{}", "a".repeat(300)),
+            ..Default::default()
+        };
+        assert!(config.validate().is_err(), "overlong prefix should fail");
+    }
+
+    #[test]
+    fn rejects_bad_key_prefix() {
+        for bad in ["/abs", "trailing/", "has space", "a/../b"] {
+            let config = ServerConfig {
+                key_prefix: bad.to_string(),
+                ..Default::default()
+            };
+            assert!(config.validate().is_err(), "key_prefix {bad:?} should fail");
+        }
+        let config = ServerConfig {
+            key_prefix: "org/repo".to_string(),
+            ..Default::default()
+        };
+        config.validate().expect("relative key_prefix is valid");
+    }
+
+    #[test]
+    fn rejects_nonpositive_limits() {
+        let cases = [
+            ServerConfig {
+                max_object_size: 0,
+                ..Default::default()
+            },
+            ServerConfig {
+                max_concurrent_uploads: 0,
+                ..Default::default()
+            },
+            ServerConfig {
+                max_concurrent_requests: 0,
+                ..Default::default()
+            },
+            ServerConfig {
+                request_timeout_secs: 0,
+                ..Default::default()
+            },
+            ServerConfig {
+                shutdown_timeout_secs: 0,
+                ..Default::default()
+            },
+            ServerConfig {
+                orphan_grace_secs: -1,
+                ..Default::default()
+            },
+            ServerConfig {
+                tenant_quota_bytes: Some(0),
+                ..Default::default()
+            },
+            ServerConfig {
+                tenant_quota_bytes: Some(-5),
+                ..Default::default()
+            },
+        ];
+        for (i, config) in cases.iter().enumerate() {
+            assert!(config.validate().is_err(), "case {i} should fail");
+        }
     }
 
     #[tokio::test]

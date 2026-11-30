@@ -49,9 +49,29 @@ are published with each `v*` release (linux/amd64 + linux/arm64).
 | `CRATEJET_ORPHAN_GRACE_SECS` | 3600 | Orphan/temp grace period |
 | `CRATEJET_REQUEST_TIMEOUT_SECS` | 300 | Per-request handler timeout |
 | `CRATEJET_SHUTDOWN_TIMEOUT_SECS` | 30 | Graceful drain bound |
+| `CRATEJET_GC_INTERVAL_SECS` | 3600 | Seconds between GC passes; 0 disables |
+| `CRATEJET_GC_BATCH_SIZE` | 1000 | Max mappings evicted per tenant per pass |
+| `CRATEJET_GC_TTL_SECS` | 0 | Evict objects idle longer than this; 0 disables |
 | `RUST_LOG` | `info` | tracing filter |
 
 All flags also exist as `cratejet serve --flags`.
+
+### Garbage collection
+
+Every `CRATEJET_GC_INTERVAL_SECS` (default 1h, 0 disables) the server runs a
+bounded GC pass per tenant:
+
+- **Quota pressure**: if a tenant's mapped bytes exceed
+  `CRATEJET_TENANT_QUOTA_BYTES`, the least-recently-used objects are evicted
+  until usage fits again. Objects touched within `CRATEJET_ORPHAN_GRACE_SECS`
+  are never evicted, protecting in-flight uploads.
+- **TTL**: with `CRATEJET_GC_TTL_SECS` > 0, objects idle longer than that are
+  evicted even without quota pressure.
+
+Eviction removes the object mapping and decrements the blob refcount in one
+transaction; the blob file is deleted only when its refcount reaches zero and
+it is older than the orphan grace period, so a cache miss — never a wrong
+artifact — is the worst outcome.
 
 ## Health checks
 

@@ -55,14 +55,14 @@ Legend: **P0** blocks the first end-to-end milestone; **P1** required for v1; **
 - [x] **CJ-0506** Add post step for sccache stats without leaking secrets. `action/post.js` runs `sccache --show-stats` (counters only) and appends to `$GITHUB_STEP_SUMMARY`; verified locally.
 
 ### Deployment and operations
-- [ ] **CJ-0601** Build hardened non-root Linux Docker image (AMD64/ARM64).
-- [ ] **CJ-0602** Add native Linux/macOS server release binaries.
-- [ ] **CJ-0603** Add graceful shutdown and bounded server concurrency.
-- [ ] **CJ-0604** Add persistent volume docs, backup/restore, health check, and sample reverse-proxy TLS config.
-- [ ] **CJ-0605** Add config validation and safe defaults.
+- [x] **CJ-0601** Build hardened non-root Linux Docker image (AMD64/ARM64). `docker/Dockerfile` (source build, rust:1.93, stripped, bookworm-slim, uid 10001, HEALTHCHECK) + `docker/Dockerfile.prebuilt`; `docker.yml` CI builds and smoke-tests both arches on `ubuntu-24.04`/`ubuntu-24.04-arm` — health/ready, uid check, token issue, 401/207 PROPFIND verified (run 46318840915).
+- [x] **CJ-0602** Add native Linux/macOS server release binaries. `.github/workflows/release.yml` builds `cratejet` for `x86_64`/`aarch64` × linux-gnu/macos on tag push `v*`, packages `tar.gz` + `.sha256` + aggregate `SHA256SUMS`, publishes via `gh release create`. Build matrix verified via workflow_dispatch run 46319423720 (all 4 targets); downloaded x86_64-apple-darwin artifact passes `shasum -c` and runs `health`/`serve`. Release-publish job runs only on tags (first exercised at v0.1.0). Linux binaries target the build runner's glibc (ubuntu 24.04); musl/static builds are future work.
+- [x] **CJ-0603** Add graceful shutdown and bounded server concurrency. SIGTERM (Unix) + SIGINT trigger axum graceful shutdown with a bounded `shutdown_timeout_secs` (default 30s) drain; `max_concurrent_requests` (default 256, CLI `CRATEJET_MAX_CONCURRENT_REQUESTS`) rejects excess WebDAV requests with 503 via `saturated_server_rejects_with_503` test; live SIGTERM verified (clean exit <1s); fmt/clippy/`cargo test --workspace` clean (41 tests).
+- [x] **CJ-0604** Add persistent volume docs, backup/restore, health check, and sample reverse-proxy TLS config. `docs/deployment.md` covers topology, Docker/compose, full env reference, `/health/live` vs `/health/ready` semantics, WAL-safe cold/hot backup and restore procedures, Caddy + nginx TLS samples tuned for large streaming PUTs, and token ops; linked from `docs/runbooks/README.md`.
+- [x] **CJ-0605** Add config validation and safe defaults. `ServerConfig::validate()` runs before any resources open: endpoint_prefix must be a clean absolute path (≤256 chars), key_prefix a relative prefix (≤512), all size/concurrency/timeout/quota values positive; wildcard binds log a TLS warning. 4 new unit tests + live CLI rejection verified; fmt/clippy/`cargo test --workspace` clean.
 
 ### Storage lifecycle
-- [ ] **CJ-0701** Implement safe LRU/TTL GC with refcount checks and bounded batches.
+- [x] **CJ-0701** Implement safe LRU/TTL GC with refcount checks and bounded batches. `run_gc()` evicts LRU-first when a tenant exceeds `tenant_quota_bytes` and/or objects idle past `gc_ttl_secs`; per-object mapping removal + refcount decrement is transactional, blob files reclaimed only via the grace-protected orphan sweep, batches bounded by `gc_batch_size` per tenant per pass, periodic task every `gc_interval_secs` (default 3600, 0=off). Tests: `gc_evicts_lru_objects_under_quota_pressure`, `gc_evicts_ttl_expired_objects`, `gc_respects_batch_bound`; fmt/clippy/workspace tests clean.
 - [ ] **CJ-0702** Implement orphan/temp cleanup and periodic integrity scrub.
 - [ ] **CJ-0703** Implement per-tenant quota accounting and storage usage metrics.
 

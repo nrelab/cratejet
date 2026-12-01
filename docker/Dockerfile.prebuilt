@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+# Runtime image for a prebuilt cratejet binary. Build context must contain
+# `docker-bin/cratejet` (a release binary for the target architecture).
+# Used by CI where the binary is compiled natively per architecture.
+FROM debian:bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 cratejet \
+    && useradd --system --uid 10001 --gid cratejet \
+        --home-dir /var/lib/cratejet --create-home cratejet \
+    && mkdir -p /var/lib/cratejet/storage \
+    && chown -R cratejet:cratejet /var/lib/cratejet
+COPY docker-bin/cratejet /usr/local/bin/cratejet
+RUN chmod 0755 /usr/local/bin/cratejet
+USER cratejet
+ENV CRATEJET_BIND=0.0.0.0:8080 \
+    CRATEJET_DATABASE=/var/lib/cratejet/cratejet.db \
+    CRATEJET_STORAGE_ROOT=/var/lib/cratejet/storage \
+    RUST_LOG=info
+VOLUME /var/lib/cratejet
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -fsS "http://127.0.0.1:$(echo "$CRATEJET_BIND" | cut -d: -f2)/health/ready" || exit 1
+ENTRYPOINT ["/usr/local/bin/cratejet"]
+CMD ["serve"]

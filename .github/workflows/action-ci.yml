@@ -77,9 +77,6 @@ jobs:
         run: node action/index.js
       - name: Build through Action-configured sccache
         run: |
-          set -a
-          . "$RUNNER_TEMP/github_env"
-          set +a
           SCCACHE_BIN="$(find "$RUNNER_TEMP/cratejet-action/bin" -name sccache -type f | head -1)"
           export SCCACHE_BIN CARGO_TARGET_DIR="$RUNNER_TEMP/target" SCCACHE_CACHE_SIZE=100M
           cargo build -p cratejet-core -p cratejet-protocol --quiet
@@ -98,4 +95,4 @@ jobs:
           SCCACHE_BIN_DIR="$(dirname "$(find "$RUNNER_TEMP/cratejet-action/bin" -name sccache -type f | head -1)")"
           export PATH="$SCCACHE_BIN_DIR:$PATH"
           node action/post.js
-          test -s "$RUNNER_TEMP/summary.md"
+          test -s "$GITHUB_STEP_SUMMARY"

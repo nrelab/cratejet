@@ -109,6 +109,17 @@ pub struct OrphanBlob {
     pub size_bytes: i64,
 }
 
+/// Eviction candidate: an object mapping ordered by effective access time.
+#[derive(Clone, Debug)]
+pub struct GcCandidate {
+    pub namespace: String,
+    pub object_key: String,
+    pub digest: BlobDigest,
+    pub size_bytes: i64,
+    /// `COALESCE(last_access_at, created_at)` — the LRU clock.
+    pub access_at: i64,
+}
+
 impl MetadataStore {
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, MetadataError> {
         let options = SqliteConnectOptions::new()
@@ -587,6 +598,41 @@ impl MetadataStore {
                 )
             })
             .collect())
+    }
+
+    /// Oldest-accessed object mappings for a tenant with effective access
+    /// time older than `cutoff_unix`, LRU-first, bounded by `limit`.
+    /// Used by garbage collection for both TTL expiry and quota pressure.
+    pub async fn gc_candidates(
+        &self,
+        tenant_id: &str,
+        cutoff_unix: i64,
+        limit: i64,
+    ) -> Result<Vec<GcCandidate>, MetadataError> {
+        let rows = sqlx::query(
+            "SELECT namespace, object_key, blob_digest, size_bytes,
+                    COALESCE(last_access_at, created_at) AS access_at
+             FROM cache_objects
+             WHERE tenant_id = ?
+               AND COALESCE(last_access_at, created_at) < ?
+             ORDER BY access_at ASC LIMIT ?",
+        )
+        .bind(tenant_id)
+        .bind(cutoff_unix)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(GcCandidate {
+                    namespace: r.get("namespace"),
+                    object_key: r.get("object_key"),
+                    digest: parse_digest(&r.get::<String, _>("blob_digest"))?,
+                    size_bytes: r.get("size_bytes"),
+                    access_at: r.get("access_at"),
+                })
+            })
+            .collect()
     }
 
     /// All tenant IDs, used by startup reconciliation to enumerate tenants
